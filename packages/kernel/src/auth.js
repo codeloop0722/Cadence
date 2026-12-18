@@ -154,6 +154,22 @@ export class AuthService {
     };
   }
 
+  authorizeFirstRunRestore({ credential, ip }) {
+    if (!this.isSetupRequired()) {
+      throw new AppError(409, 'SETUP_ALREADY_COMPLETED', '这台电脑已有账号，请登录后在备份与恢复中操作。');
+    }
+    const ipKey = `setup:ip:${ip}`;
+    const retry = this.setupLimiter.retryAfterSeconds(ipKey);
+    if (retry > 0) {
+      throw new AppError(429, 'TOO_MANY_ATTEMPTS', '尝试次数过多，请稍后再试。', { 'Retry-After': String(retry) });
+    }
+    this.setupCredential.ensureExists();
+    if (!this.setupCredential.verify(credential)) {
+      this.setupLimiter.recordFailure(ipKey);
+      throw new AppError(401, 'INVALID_SETUP_CREDENTIAL', '首次设置凭据无效，请重新核对。');
+    }
+  }
+
   async setup({ body, ip }) {
     const { username, password } = validateSetupInput(body);
     if (this.userCount() > 0) {

@@ -5,6 +5,7 @@ import {
   downloadBackup,
   readStoredToken,
   restoreBackup,
+  restoreFirstRunBackup,
   storeToken,
   type BackupCreateResponse,
   type BackupListResponse,
@@ -49,11 +50,15 @@ function BrandMark() {
 function SetupScreen({
   apiBase,
   credentialFile,
+  notice,
   onAuthenticated,
+  onRestored,
 }: {
   apiBase: string;
   credentialFile?: string;
+  notice?: string | null;
   onAuthenticated: (session: SessionResponse) => void;
+  onRestored: (result: RestoreResponse) => void;
 }) {
   const [credential, setCredential] = React.useState('');
   const [username, setUsername] = React.useState('');
@@ -65,6 +70,10 @@ function SetupScreen({
   const [revealBusy, setRevealBusy] = React.useState(false);
   const [revealError, setRevealError] = React.useState('');
   const [copied, setCopied] = React.useState(false);
+  const [restoreFile, setRestoreFile] = React.useState<File | null>(null);
+  const [restoreConfirming, setRestoreConfirming] = React.useState(false);
+  const [restoreBusy, setRestoreBusy] = React.useState(false);
+  const [restoreError, setRestoreError] = React.useState('');
 
   async function reveal() {
     setRevealBusy(true);
@@ -93,8 +102,29 @@ function SetupScreen({
     }
   }
 
+  async function restoreFromBackup() {
+    if (!restoreFile) return;
+    if (!credential.trim()) {
+      setRestoreError('请先在上方查看并填入这台电脑的首次设置凭据，再恢复备份。');
+      setRestoreConfirming(false);
+      return;
+    }
+    setRestoreBusy(true);
+    setRestoreError('');
+    try {
+      const result = await restoreFirstRunBackup(apiBase, credential, restoreFile);
+      onRestored(result);
+    } catch (caught) {
+      setRestoreConfirming(false);
+      setRestoreError(errorMessage(caught));
+    } finally {
+      setRestoreBusy(false);
+    }
+  }
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (restoreBusy) return;
     setError('');
     if (password !== confirm) {
       setError('两次输入的密码不一致。');
@@ -120,7 +150,8 @@ function SetupScreen({
         <BrandMark />
         <p className="cadence-eyebrow">Cadence · 首次设置</p>
         <h1 id="cadence-setup-title">创建你的本机账号</h1>
-        <p className="cadence-lede">这是这台机器上的第一个账号。先取用一次性设置凭据，再为自己设置登录信息。</p>
+        <p className="cadence-lede">这是这台机器上的第一个账号。先取用一次性设置凭据，再为自己设置登录信息；如果已在别的电脑用过 Cadence，也可以直接从备份恢复。</p>
+        {notice && <p className="cadence-alert cadence-alert-success" role="status">{notice}</p>}
 
         <div className="cadence-credential-box">
           {revealed ? (
@@ -150,7 +181,7 @@ function SetupScreen({
                 type="button"
                 className="cadence-button cadence-button-secondary"
                 onClick={reveal}
-                disabled={revealBusy}
+                disabled={revealBusy || restoreBusy}
               >
                 {revealBusy ? '正在读取…' : '查看本机设置凭据'}
               </button>
@@ -158,6 +189,78 @@ function SetupScreen({
           )}
           {revealError && <p className="cadence-alert" role="alert">{revealError}{credentialFile ? ` 备用文件：${credentialFile}` : ''}</p>}
         </div>
+
+        <details className="cadence-firstrun-restore">
+          <summary>已在另一台电脑用过 Cadence？从备份恢复</summary>
+          <p>
+            不用先创建新账号：从备份恢复后，备份里的账号和全部数据会带到这台电脑，之后直接用原来的用户名和密码登录。
+            请先在上方查看并填入这台电脑的首次设置凭据，再选择备份文件。
+          </p>
+          <label className="cadence-backup-file" htmlFor="cadence-firstrun-restore-file">
+            <span>
+              {restoreFile
+                ? `已选择：${restoreFile.name}（${formatBytes(restoreFile.size)}）`
+                : '选择 Cadence 备份文件（.zip）'}
+            </span>
+            <input
+              id="cadence-firstrun-restore-file"
+              type="file"
+              accept=".zip,application/zip"
+              disabled={restoreBusy || busy}
+              onChange={(event) => {
+                setRestoreFile(event.target.files?.[0] ?? null);
+                setRestoreConfirming(false);
+                setRestoreError('');
+              }}
+            />
+          </label>
+          {restoreConfirming ? (
+            <div className="cadence-restore-confirm" role="alertdialog" aria-labelledby="cadence-firstrun-restore-confirm-title">
+              <h3 id="cadence-firstrun-restore-confirm-title">确认用这份备份替换这台电脑的当前数据？</h3>
+              <p>
+                恢复会创建备份里的账号并恢复其数据；完成后不需要再创建账号，直接使用备份中的原用户名和密码登录。
+                当前数据会先另存一份恢复前备份。
+              </p>
+              <div className="cadence-backup-toolbar">
+                <button
+                  type="button"
+                  className="cadence-button cadence-button-primary"
+                  onClick={() => void restoreFromBackup()}
+                  disabled={restoreBusy || busy || !restoreFile}
+                >
+                  {restoreBusy ? '正在校验、备份并恢复…' : '确认恢复备份'}
+                </button>
+                <button
+                  type="button"
+                  className="cadence-button cadence-button-quiet"
+                  onClick={() => setRestoreConfirming(false)}
+                  disabled={restoreBusy}
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="cadence-backup-toolbar">
+              <button
+                type="button"
+                className="cadence-button cadence-button-secondary"
+                onClick={() => {
+                  if (!credential.trim()) {
+                    setRestoreError('请先在上方查看并填入这台电脑的首次设置凭据，再恢复备份。');
+                    return;
+                  }
+                  setRestoreError('');
+                  setRestoreConfirming(true);
+                }}
+                disabled={!restoreFile || restoreBusy || busy}
+              >
+                检查并恢复选中的备份…
+              </button>
+            </div>
+          )}
+          {restoreError && <p className="cadence-alert" role="alert">{restoreError}</p>}
+        </details>
 
         <form onSubmit={submit} noValidate style={{ marginTop: 22 }}>
           <div className="cadence-field">
@@ -171,7 +274,7 @@ function SetupScreen({
               autoComplete="off"
               autoCapitalize="characters"
               spellCheck={false}
-              disabled={busy}
+              disabled={busy || restoreBusy}
               required
             />
           </div>
@@ -184,7 +287,7 @@ function SetupScreen({
               autoComplete="username"
               maxLength={64}
               placeholder="例如：小林"
-              disabled={busy}
+              disabled={busy || restoreBusy}
               required
             />
             <p className="cadence-hint">1–64 个字符。当前仅支持这一个本机账号。</p>
@@ -199,7 +302,7 @@ function SetupScreen({
               autoComplete="new-password"
               minLength={8}
               placeholder="至少 8 个字符"
-              disabled={busy}
+              disabled={busy || restoreBusy}
               required
             />
           </div>
@@ -213,13 +316,13 @@ function SetupScreen({
               autoComplete="new-password"
               minLength={8}
               placeholder="确认刚才的密码"
-              disabled={busy}
+              disabled={busy || restoreBusy}
               required
             />
           </div>
           {error && <p className="cadence-alert" role="alert">{error}</p>}
           <div className="cadence-actions">
-            <button type="submit" className="cadence-button cadence-button-primary cadence-button-block" disabled={busy}>
+            <button type="submit" className="cadence-button cadence-button-primary cadence-button-block" disabled={busy || restoreBusy}>
               {busy ? '正在创建账号…' : '完成设置并进入 Cadence'}
             </button>
           </div>
@@ -802,6 +905,30 @@ export function CadenceApp({ apiBase, embedded = false, onRequestClose }: Cadenc
     setPhase('login');
   }
 
+  async function restoredFromSetup(result: RestoreResponse) {
+    tokenRef.current = null;
+    clearStoredToken();
+    setUser(null);
+    const orphanNote = result.orphaned.length > 0
+      ? ` ${result.orphaned.length} 个缺失模块的数据已保留在 orphan 目录，未加载、未删除。`
+      : '';
+    const summary = `恢复完成，原登录会话已失效。恢复前备份：${result.preRestoreBackup.filename}。${orphanNote}`;
+    try {
+      const status = await apiRequest<SetupStatus>(apiBase, '/setup/status');
+      setCredentialFile(status.setupCredentialFile);
+      if (status.setupRequired) {
+        setRestoreNotice(`${summary} 这份备份里没有可用账号。这台电脑已重新生成首次设置凭据，请重新查看凭据并继续创建本机账号。`);
+        await bootstrap();
+      } else {
+        setRestoreNotice(`${summary} 请使用备份中的原用户名和密码登录。`);
+        setPhase('login');
+      }
+    } catch (caught) {
+      setFatalError(errorMessage(caught));
+      setPhase('fatal');
+    }
+  }
+
   let content: React.ReactNode;
   if (phase === 'loading') {
     content = (
@@ -830,7 +957,15 @@ export function CadenceApp({ apiBase, embedded = false, onRequestClose }: Cadenc
       </main>
     );
   } else if (phase === 'setup') {
-    content = <SetupScreen apiBase={apiBase} credentialFile={credentialFile} onAuthenticated={authenticated} />;
+    content = (
+      <SetupScreen
+        apiBase={apiBase}
+        credentialFile={credentialFile}
+        notice={restoreNotice}
+        onAuthenticated={authenticated}
+        onRestored={(result) => void restoredFromSetup(result)}
+      />
+    );
   } else if (phase === 'login') {
     content = <LoginScreen apiBase={apiBase} notice={restoreNotice} onAuthenticated={authenticated} />;
   } else if (user) {

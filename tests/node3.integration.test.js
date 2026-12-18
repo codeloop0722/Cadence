@@ -688,3 +688,131 @@ test('node 3: an oversized restore upload is rejected before maintenance closes 
   assert.deepEqual(workDirectories(dataDir, '.cadence-backup-'), []);
   assert.equal(fs.existsSync(path.join(dataDir, 'backups', 'pre-restore')), false);
 });
+
+test('node 3: a fresh machine can restore another computer backup before creating any local account', async (t) => {
+  const sourceDir = tempDataDir(t);
+  const targetDir = tempDataDir(t);
+  const source = await start(t, sourceDir);
+  const originalToken = await authenticate(source, '另一台电脑的用户');
+  await addModule(source, originalToken, sourceDir, 'example');
+  await addItem(source, originalToken, 'example', 'from-other-computer');
+  const backup = await createBackup(source, originalToken);
+  const archived = await downloadBackup(source, originalToken, backup.filename);
+
+  // The destination has the module source but no account, no core data and no module database.
+  writeProbeModule(targetDir, 'example');
+  const target = await start(t, targetDir);
+  const initialStatus = await request(target, '/setup/status');
+  assert.equal(initialStatus.status, 200, initialStatus.text);
+  assert.equal(initialStatus.body.setupRequired, true);
+  assert.equal(initialStatus.body.authenticated, false);
+  const credential = fs.readFileSync(target.setupCredentialPath, 'utf8').trim();
+  assert.match(credential, /^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3}$/);
+
+  // Browser preflight must allow the two first-run restore headers, including in the DSH webview.
+  const preflight = await request(target, '/local/restore', {
+    method: 'OPTIONS',
+    headers: {
+      Origin: target.origin,
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'content-type,x-cadence-setup-restore,x-cadence-setup-credential',
+    },
+  });
+  assert.equal(preflight.status, 204, preflight.text);
+  const allowedHeaders = preflight.headers.get('access-control-allow-headers') ?? '';
+  assert.match(allowedHeaders, /x-cadence-setup-restore/i);
+  assert.match(allowedHeaders, /x-cadence-setup-credential/i);
+
+  // The normal restore endpoint still requires a logged-in user on the new machine.
+  const unauthenticated = await request(target, '/api/v1/restore', { method: 'POST', raw: archived.bytes });
+  assert.equal(unauthenticated.status, 401, unauthenticated.text);
+  assert.equal(unauthenticated.body.error.code, 'UNAUTHENTICATED');
+
+  // A first-run restore must come from an allowed Cadence origin, be explicitly confirmed, and present the local one-time credential.
+  const wrongOrigin = await request(target, '/local/restore', {
+    method: 'POST',
+    raw: archived.bytes,
+    headers: {
+      Origin: 'https://untrusted.invalid',
+      'X-Cadence-Setup-Restore': '1',
+      'X-Cadence-Setup-Credential': credential,
+    },
+  });
+  assert.equal(wrongOrigin.status, 403, wrongOrigin.text);
+  assert.equal(wrongOrigin.body.error.code, 'UNTRUSTED_ORIGIN');
+
+  const unconfirmed = await request(target, '/local/restore', {
+    method: 'POST',
+    raw: archived.bytes,
+    headers: { Origin: target.origin, 'X-Cadence-Setup-Credential': credential },
+  });
+  assert.equal(unconfirmed.status, 403, unconfirmed.text);
+  assert.equal(unconfirmed.body.error.code, 'RESTORE_NOT_CONFIRMED');
+
+  const wrongCredential = await request(target, '/local/restore', {
+    method: 'POST',
+    raw: archived.bytes,
+    headers: {
+      Origin: target.origin,
+      'X-Cadence-Setup-Restore': '1',
+      'X-Cadence-Setup-Credential': 'AAAA-BBBB-CCCC-DDDD',
+    },
+  });
+  assert.equal(wrongCredential.status, 401, wrongCredential.text);
+  assert.equal(wrongCredential.body.error.code, 'INVALID_SETUP_CREDENTIAL');
+  assert.equal((await request(target, '/setup/status')).body.setupRequired, true);
+
+  const restored = await request(target, '/local/restore', {
+    method: 'POST',
+    raw: archived.bytes,
+    headers: {
+      Origin: target.origin,
+      'X-Cadence-Setup-Restore': '1',
+      'X-Cadence-Setup-Credential': credential,
+    },
+  });
+  assert.equal(restored.status, 200, restored.text);
+  assert.equal(restored.body.restored, true);
+  assert.equal(restored.body.reloginRequired, true);
+  assert.deepEqual(restored.body.orphaned, []);
+  assert.match(restored.body.preRestoreBackup.filename, /^cadence-backup-\d{13}-[a-f0-9]{8}\.zip$/);
+  assert.equal(
+    fs.existsSync(path.join(targetDir, 'backups', 'pre-restore', restored.body.preRestoreBackup.filename)),
+    true,
+  );
+
+  // Restoring brings the source account and consumes the one-time setup credential.
+  const after = await request(target, '/setup/status');
+  assert.equal(after.status, 200, after.text);
+  assert.equal(after.body.setupRequired, false);
+  assert.equal(after.body.authenticated, false);
+  assert.equal(fs.existsSync(target.setupCredentialPath), false);
+
+  // No throwaway account was needed: the original source credentials log in and see the restored data.
+  const freshLogin = await login(target, '另一台电脑的用户');
+  assert.equal(freshLogin.status, 200, freshLogin.text);
+  const freshToken = freshLogin.body.token;
+  const me = await request(target, '/api/v1/auth/me', { token: freshToken });
+  assert.equal(me.status, 200, me.text);
+  assert.equal(me.body.user.username, '另一台电脑的用户');
+  assert.deepEqual((await items(target, freshToken, 'example')).body.items, ['from-other-computer']);
+  const modules = await request(target, '/api/v1/modules', { token: freshToken });
+  assert.equal(modules.status, 200, modules.text);
+  assert.equal(modules.body.modules.find((item) => item.id === 'example').state, 'enabled');
+
+  // Once the backup account exists, the unauthenticated first-run restore endpoint is permanently closed.
+  const replay = await request(target, '/local/restore', {
+    method: 'POST',
+    raw: archived.bytes,
+    headers: {
+      Origin: target.origin,
+      'X-Cadence-Setup-Restore': '1',
+      'X-Cadence-Setup-Credential': credential,
+    },
+  });
+  assert.equal(replay.status, 409, replay.text);
+  assert.equal(replay.body.error.code, 'SETUP_ALREADY_COMPLETED');
+
+  assert.deepEqual(workDirectories(targetDir, '.cadence-restore-'), []);
+  assert.deepEqual(workDirectories(targetDir, '.cadence-backup-'), []);
+});

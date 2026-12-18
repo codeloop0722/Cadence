@@ -232,3 +232,26 @@ export async function restoreBackup(apiBase: string, token: string | null, file:
   );
   return (await response.json()) as RestoreResponse;
 }
+
+export async function restoreFirstRunBackup(
+  apiBase: string,
+  credential: string,
+  file: File,
+): Promise<RestoreResponse> {
+  const response = await requestWithErrors(
+    apiBase,
+    '/local/restore',
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/zip',
+        'X-Cadence-Setup-Credential': credential,
+        'X-Cadence-Setup-Restore': '1',
+      },
+      body: file,
+    },
+    120_000,
+  );
+  return (await response.json()) as RestoreResponse;
+}

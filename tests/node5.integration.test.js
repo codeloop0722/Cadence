@@ -180,6 +180,7 @@ test('anchors P2: create many under reflections, append-only versions, input gua
     body: reflectionA.body,
     createdAt: reflectionA.createdAt,
     updatedAt: reflectionA.updatedAt,
+    archivedAt: null,
   });
   await delay();
   const second = await createAnchor(runtime, token, reflectionA.id, '同一条反思可以写下第二条锚点。');
@@ -427,7 +428,7 @@ test('anchors P2: restoring a genuine P1 backup runs 002 on enable and keeps old
   const importedToken = await login(target, '旧版备份账号');
   assert.deepEqual(
     await listReflections(target, importedToken),
-    expectedReflections,
+    expectedReflections.map((item) => ({ ...item, archivedAt: null })),
     'old reflections come back byte-for-byte in the same order with their original timestamps',
   );
   assert.deepEqual(await listDimensions(target, importedToken), expectedDimensions);
@@ -456,6 +457,7 @@ test('anchors P2: restoring a genuine P1 backup runs 002 on enable and keeps old
       { version: 2, filename: '002_anchors.sql' },
       { version: 3, filename: '003_anchor_status_search.sql' },
       { version: 4, filename: '004_anchor_unbound.sql' },
+      { version: 5, filename: '005_archive.sql' },
     ],
   );
   migrationHistory.close();

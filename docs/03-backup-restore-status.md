@@ -4,6 +4,8 @@
 > 范围：P1 的第三小步，仅备份、恢复、维护锁、同文件系统替换/回滚、orphan 数据与最小备份界面。`reflection` 业务（节点 ④）和任何 P2–P5 功能没有在本节点实现。
 >
 > **明确边界**：不实现持久化恢复状态机、崩溃后启动时自动恢复，也不承诺断电/进程被杀时原子提交。本节点保证的是运行中的普通失败（校验失败、主动抛出的替换失败、重新打开失败）不覆盖现有数据或立即回滚；回滚本身也失败时明确报错并保留证据。
+>
+> **后续变更（首次恢复修复）**：新机器尚无账号时，允许通过 `POST /local/restore` 凭本机一次性设置凭据恢复另一台电脑的备份，恢复后直接使用备份里的原账号登录。正常的 `/api/v1/backups`、列表、下载、`/api/v1/restore` 仍全部要求 Bearer 登录；首个账号存在后首次入口永久关闭。
 
 ## 文件树
 
@@ -77,9 +79,10 @@ Cadence/
 
 ### 认证与上传边界
 
-- `POST /api/v1/backups`、列表、下载、`POST /api/v1/restore` 全部要求 Bearer 登录，没有被列为例外。普通未登录请求仍由默认拒绝鉴权处理。
+- `POST /api/v1/backups`、列表、下载、`POST /api/v1/restore` 全部要求 Bearer 登录，没有被列为例外；普通未登录请求仍由默认拒绝鉴权处理。
+- 首次恢复例外：仅当本机尚无任何账号（`auth.isSetupRequired()`）时，`POST /local/restore` 接受 `application/zip` 原始字节，必须同时满足：请求 `Origin` 在 Cadence 允许来源内、带 `X-Cadence-Setup-Restore: 1`、带正确的本机一次性设置凭据 `X-Cadence-Setup-Credential`，并与创建账号共用 setup 限流。恢复成功后会消费凭据并重开数据库栈；此后任何请求（即使仍带旧凭据）都返回 `409 SETUP_ALREADY_COMPLETED`。正常 `/api/v1` 恢复接口不受影响，仍必须 Bearer 登录。
 - 恢复路由只接受 `Content-Type: application/zip` 的原始字节；默认上传上限 64 MiB，解压后数据库总上限 256 MiB，manifest 上限 1 MiB，数据库条目最多 128；这些上限是内核选项，上传路由也有 Fastify `bodyLimit`。
-- 手工备份和恢复都是本地回环服务上的操作；没有新增无需认证的入口、没有放宽 `/health` 和 `/api/v1/auth/login` 之外公开路径。
+- 手工备份和恢复都是本地回环服务上的操作；公开路径仅为 `/health`、`/setup/status`、`/local/setup-credential/reveal`、`/local/restore`、`/setup`、`/api/v1/auth/login`，其他 `/api/v1` 仍默认拒绝。首次恢复入口带三重本机约束，并在首个账号存在后永久关闭。
 
 ## API 契约
 

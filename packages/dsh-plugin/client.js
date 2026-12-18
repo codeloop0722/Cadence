@@ -169,6 +169,24 @@ async function restoreBackup(apiBase2, token, file) {
   );
   return await response.json();
 }
+async function restoreFirstRunBackup(apiBase2, credential, file) {
+  const response = await requestWithErrors(
+    apiBase2,
+    "/local/restore",
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/zip",
+        "X-Cadence-Setup-Credential": credential,
+        "X-Cadence-Setup-Restore": "1"
+      },
+      body: file
+    },
+    12e4
+  );
+  return await response.json();
+}
 
 // ../../modules/reflection/client/ReflectionWorkspace.tsx
 var React6 = __toESM(require("react"), 1);
@@ -319,6 +337,7 @@ function AnchorWorkspace({
   const [deletingId, setDeletingId] = React2.useState(null);
   const [statusBusyId, setStatusBusyId] = React2.useState(null);
   const [locatedAnchorId, setLocatedAnchorId] = React2.useState(null);
+  const [filtersOpen, setFiltersOpen] = React2.useState(false);
   const [editor, setEditor] = React2.useState(null);
   const [body, setBody] = React2.useState("");
   const [saving, setSaving] = React2.useState(false);
@@ -734,6 +753,7 @@ function AnchorWorkspace({
   const hasUnknownSourceFilter = originFilter !== "all" && originFilter !== UNBOUND_FILTER && !activeSourceReflection;
   const visibleAnchors = originFilter === "all" ? scopedAnchors : originFilter === UNBOUND_FILTER ? scopedAnchors.filter((anchor) => anchor.reflectionId === null) : scopedAnchors.filter((anchor) => anchor.reflectionId === originFilter);
   const filtersActive = originFilter !== "all" || range !== "all" || statusFilter !== "all";
+  const filterCount = (originFilter !== "all" ? 1 : 0) + (range !== "all" ? 1 : 0) + (statusFilter !== "all" ? 1 : 0) + (archiveView === "archived" ? 1 : 0);
   const bindingChanged = editor !== null && editor.reflectionId !== editor.initialReflectionId;
   let rebindNote = "";
   if (editor && editor.mode === "edit" && bindingChanged) {
@@ -772,7 +792,29 @@ function AnchorWorkspace({
       },
       "重新读取"
     )),
-    /* @__PURE__ */ React2.createElement("div", { className: "cadence-reflection-toolbar cadence-anchor-toolbar", role: "group", "aria-label": "锚点工具栏" }, /* @__PURE__ */ React2.createElement("div", { className: "cadence-reflection-toolbar-left" }, /* @__PURE__ */ React2.createElement("div", { className: "cadence-reflection-filters", role: "group", "aria-label": "按来源筛选锚点" }, /* @__PURE__ */ React2.createElement(
+    /* @__PURE__ */ React2.createElement("div", { className: "cadence-reflection-toolbar cadence-anchor-toolbar", role: "group", "aria-label": "锚点工具栏" }, /* @__PURE__ */ React2.createElement("div", { className: "cadence-reflection-toolbar-left" }, /* @__PURE__ */ React2.createElement(
+      "button",
+      {
+        type: "button",
+        className: "cadence-reflection-tool-toggle",
+        "aria-expanded": filtersOpen,
+        "aria-controls": "cadence-anchor-filters",
+        onClick: () => setFiltersOpen((open) => !open)
+      },
+      "筛选",
+      filterCount > 0 ? ` · ${filterCount}` : ""
+    )), /* @__PURE__ */ React2.createElement(
+      "button",
+      {
+        ref: writeButtonRef,
+        type: "button",
+        className: "cadence-button cadence-button-primary cadence-reflection-write",
+        onClick: openCreate,
+        disabled: listLoading
+      },
+      "写一个锚点"
+    )),
+    filtersOpen && /* @__PURE__ */ React2.createElement("div", { id: "cadence-anchor-filters", className: "cadence-anchor-filters-panel" }, /* @__PURE__ */ React2.createElement("div", { className: "cadence-reflection-filters", role: "group", "aria-label": "按来源筛选锚点" }, /* @__PURE__ */ React2.createElement(
       "button",
       {
         type: "button",
@@ -816,18 +858,7 @@ function AnchorWorkspace({
       },
       /* @__PURE__ */ React2.createElement("span", { className: "cadence-reflection-chip-name" }, "原来源反思"),
       /* @__PURE__ */ React2.createElement("span", { className: "cadence-reflection-chip-count" }, "0")
-    ))), /* @__PURE__ */ React2.createElement(
-      "button",
-      {
-        ref: writeButtonRef,
-        type: "button",
-        className: "cadence-button cadence-button-primary cadence-reflection-write",
-        onClick: openCreate,
-        disabled: listLoading
-      },
-      "写一个锚点"
-    )),
-    /* @__PURE__ */ React2.createElement("div", { className: "cadence-list-filters cadence-anchor-list-filters" }, /* @__PURE__ */ React2.createElement("div", { className: "cadence-segmented cadence-list-view", role: "group", "aria-label": "查看当前或已归档的锚点" }, /* @__PURE__ */ React2.createElement(
+    )), /* @__PURE__ */ React2.createElement("div", { className: "cadence-list-filters cadence-anchor-list-filters" }, /* @__PURE__ */ React2.createElement("div", { className: "cadence-segmented cadence-list-view", role: "group", "aria-label": "查看当前或已归档的锚点" }, /* @__PURE__ */ React2.createElement(
       "button",
       {
         type: "button",
@@ -888,8 +919,8 @@ function AnchorWorkspace({
         }
       },
       "清除筛选"
-    )),
-    archiveView === "archived" && /* @__PURE__ */ React2.createElement("p", { className: "cadence-archive-view-note", role: "note" }, "已归档的锚点仍保留原文、版本、状态和来源，但不参与日常搜索和活跃数字。"),
+    ))),
+    archiveView === "archived" && /* @__PURE__ */ React2.createElement("p", { className: "cadence-archive-view-note", role: "note" }, "已归档的锚点仍保留原文与历史，可随时恢复。"),
     /* @__PURE__ */ React2.createElement("section", { className: "cadence-reflection-timeline", "aria-label": "锚点列表", "aria-busy": listLoading }, visibleAnchors.length > 0 ? /* @__PURE__ */ React2.createElement("ol", { className: "cadence-reflection-entries" }, visibleAnchors.map((anchor) => /* @__PURE__ */ React2.createElement(
       "li",
       {
@@ -907,7 +938,7 @@ function AnchorWorkspace({
         },
         /* @__PURE__ */ React2.createElement("h3", { id: `cadence-anchor-${anchor.id}`, className: "cadence-visually-hidden" }, "锚点正文"),
         /* @__PURE__ */ React2.createElement("p", { className: "cadence-reflection-body" }, anchor.body),
-        /* @__PURE__ */ React2.createElement("div", { className: "cadence-anchor-control-row" }, /* @__PURE__ */ React2.createElement("span", { className: `cadence-status-badge ${anchorStatusClass(anchor.status)}` }, anchor.status), /* @__PURE__ */ React2.createElement("label", { className: "cadence-anchor-status-select" }, /* @__PURE__ */ React2.createElement("span", { className: "cadence-visually-hidden" }, "状态"), /* @__PURE__ */ React2.createElement(
+        /* @__PURE__ */ React2.createElement("div", { className: "cadence-anchor-meta-row" }, /* @__PURE__ */ React2.createElement("label", { className: `cadence-anchor-status-select ${anchorStatusClass(anchor.status)}` }, /* @__PURE__ */ React2.createElement("span", { className: "cadence-visually-hidden" }, "状态"), /* @__PURE__ */ React2.createElement(
           "select",
           {
             value: anchor.status,
@@ -917,20 +948,18 @@ function AnchorWorkspace({
             "aria-busy": statusBusyId === anchor.id
           },
           ANCHOR_STATUSES.map((status) => /* @__PURE__ */ React2.createElement("option", { key: status, value: status }, status))
-        )), /* @__PURE__ */ React2.createElement("span", { className: "cadence-anchor-version" }, "第 ", anchor.versionNo, " 版")),
-        /* @__PURE__ */ React2.createElement("div", { className: "cadence-anchor-source-row" }, anchor.reflectionId !== null && anchor.reflection ? /* @__PURE__ */ React2.createElement(
+        )), /* @__PURE__ */ React2.createElement("span", { className: "cadence-anchor-version" }, "第 ", anchor.versionNo, " 版"), anchor.reflectionId !== null && anchor.reflection ? /* @__PURE__ */ React2.createElement(
           "button",
           {
             type: "button",
-            className: "cadence-anchor-source-link",
+            className: "cadence-anchor-source-inline",
             onClick: () => onViewReflection(anchor.reflectionId, Boolean(anchor.reflection.archivedAt)),
             disabled: listLoading || deletingId !== null,
-            "aria-label": `查看来源反思并定位锚点：${excerpt(anchor.reflection.body, 36)}`
+            "aria-label": `查看来源反思并定位锚点：${excerpt(anchor.reflection.body, 36)}`,
+            title: "查看来源反思并定位锚点"
           },
-          /* @__PURE__ */ React2.createElement("span", { className: "cadence-anchor-source-label" }, "来源反思"),
           /* @__PURE__ */ React2.createElement("span", { className: "cadence-anchor-source-text" }, excerpt(anchor.reflection.body, 56)),
-          anchor.reflection.archivedAt && /* @__PURE__ */ React2.createElement("span", { className: "cadence-archived-note" }, "来源反思已归档"),
-          /* @__PURE__ */ React2.createElement("span", { className: "cadence-anchor-source-locate", "aria-hidden": "true" }, "定位 →")
+          anchor.reflection.archivedAt && /* @__PURE__ */ React2.createElement("span", { className: "cadence-archived-note" }, "来源反思已归档")
         ) : /* @__PURE__ */ React2.createElement("span", { className: "cadence-anchor-unbound" }, "未关联反思")),
         /* @__PURE__ */ React2.createElement("footer", { className: "cadence-reflection-entry-foot" }, /* @__PURE__ */ React2.createElement("p", { className: "cadence-reflection-time" }, /* @__PURE__ */ React2.createElement("time", { dateTime: anchor.createdAt }, formatAnchorTime(anchor.createdAt)), anchor.statusChangedAt && /* @__PURE__ */ React2.createElement("span", null, " · 状态更新于 ", formatAnchorTime(anchor.statusChangedAt)), anchor.archivedAt && /* @__PURE__ */ React2.createElement("span", null, " · 归档于 ", formatAnchorTime(anchor.archivedAt))), /* @__PURE__ */ React2.createElement("div", { className: "cadence-anchor-card-actions cadence-reflection-card-actions" }, archiveView === "archived" ? /* @__PURE__ */ React2.createElement(
           "button",
@@ -941,29 +970,33 @@ function AnchorWorkspace({
             disabled: listLoading || archiveBusyId !== null
           },
           archiveBusyId === anchor.id ? "正在恢复…" : "恢复到当前列表"
-        ) : /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement(
+        ) : /* @__PURE__ */ React2.createElement("details", { className: "cadence-card-menu" }, /* @__PURE__ */ React2.createElement("summary", { "aria-label": `更多操作：${excerpt(anchor.body, 28)}` }, "···"), /* @__PURE__ */ React2.createElement("div", { className: "cadence-overflow-menu", role: "menu" }, /* @__PURE__ */ React2.createElement(
           "button",
           {
             type: "button",
-            className: "cadence-button cadence-button-quiet cadence-button-compact",
-            onClick: () => void changeAnchorArchive(anchor, true),
-            disabled: listLoading || archiveBusyId !== null,
-            "aria-label": `归档这个锚点：${excerpt(anchor.body, 28)}`
+            role: "menuitem",
+            onClick: (event) => {
+              event.currentTarget.closest("details")?.removeAttribute("open");
+              openEdit(anchor);
+            },
+            disabled: listLoading || deletingId !== null
           },
-          archiveBusyId === anchor.id ? "正在归档…" : "归档"
+          "编辑锚点"
         ), /* @__PURE__ */ React2.createElement(
           "button",
           {
             type: "button",
-            className: "cadence-button cadence-button-secondary cadence-button-compact cadence-anchor-edit",
-            onClick: () => openEdit(anchor),
-            disabled: listLoading || deletingId !== null,
-            "aria-label": `编辑锚点：${excerpt(anchor.body, 28)}`
+            role: "menuitem",
+            onClick: (event) => {
+              event.currentTarget.closest("details")?.removeAttribute("open");
+              void changeAnchorArchive(anchor, true);
+            },
+            disabled: listLoading || archiveBusyId !== null
           },
-          "编辑"
-        ))))
+          archiveBusyId === anchor.id ? "正在归档…" : "归档锚点"
+        )))))
       )
-    ))) : !listLoading && !listError ? /* @__PURE__ */ React2.createElement("div", { className: "cadence-reflection-empty" }, /* @__PURE__ */ React2.createElement("p", null, archiveView === "archived" ? "还没有已归档的锚点。暂时放下的锚点会出现在这里，随时可以恢复。" : filtersActive ? "当前筛选下没有锚点。可以清除筛选，或写一个。" : "还没有锚点。可以写一个：绑定到哪条反思由你决定，也可以先不绑定。")) : null)
+    ))) : !listLoading && !listError ? /* @__PURE__ */ React2.createElement("div", { className: "cadence-reflection-empty" }, /* @__PURE__ */ React2.createElement("p", null, archiveView === "archived" ? "还没有已归档的锚点。暂时放下的锚点会出现在这里，随时可以恢复。" : filtersActive ? "当前筛选下没有锚点。打开筛选清除条件，或写一个。" : "还没有锚点。可以写一个：绑定到哪条反思由你决定，也可以先不绑定。")) : null)
   ), editor && /* @__PURE__ */ React2.createElement(
     ReflectionDrawer,
     {
@@ -1148,7 +1181,7 @@ function ReflectionOverview({ apiBase: apiBase2, token }) {
     };
   }, [apiBase2, token, range, reloadNonce]);
   const visible = data && data.range === range ? data : null;
-  return /* @__PURE__ */ React3.createElement("section", { className: "cadence-overview", "aria-labelledby": "cadence-overview-title", "aria-busy": loading }, /* @__PURE__ */ React3.createElement("header", { className: "cadence-overview-head" }, /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement("h2", { id: "cadence-overview-title" }, "概览"), /* @__PURE__ */ React3.createElement("p", { className: "cadence-overview-sub" }, "按时间看看写下的记录和锚点当前的状态。")), /* @__PURE__ */ React3.createElement("div", { className: "cadence-overview-ranges", role: "group", "aria-label": "时间范围" }, RANGE_OPTIONS.map((option) => /* @__PURE__ */ React3.createElement(
+  return /* @__PURE__ */ React3.createElement("section", { className: "cadence-overview cadence-overview-quiet", "aria-labelledby": "cadence-overview-title", "aria-busy": loading }, /* @__PURE__ */ React3.createElement("header", { className: "cadence-overview-head" }, /* @__PURE__ */ React3.createElement("h2", { id: "cadence-overview-title", className: "cadence-visually-hidden" }, "概览"), /* @__PURE__ */ React3.createElement("div", { className: "cadence-overview-ranges", role: "group", "aria-label": "时间范围" }, RANGE_OPTIONS.map((option) => /* @__PURE__ */ React3.createElement(
     "button",
     {
       key: option.value,
@@ -1167,7 +1200,7 @@ function ReflectionOverview({ apiBase: apiBase2, token }) {
       disabled: loading
     },
     "重新读取"
-  )), !visible && loading && /* @__PURE__ */ React3.createElement("p", { className: "cadence-overview-loading", role: "status" }, "正在读取概览…"), visible && /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("div", { className: "cadence-overview-grid" }, /* @__PURE__ */ React3.createElement("section", { className: "cadence-overview-card", "aria-labelledby": "cadence-overview-records-title" }, /* @__PURE__ */ React3.createElement("h3", { id: "cadence-overview-records-title" }, "记录与关联"), /* @__PURE__ */ React3.createElement("dl", { className: "cadence-overview-metrics" }, /* @__PURE__ */ React3.createElement("div", { className: "cadence-overview-metric" }, /* @__PURE__ */ React3.createElement("dt", null, "反思总数"), /* @__PURE__ */ React3.createElement("dd", null, visible.current.reflections, /* @__PURE__ */ React3.createElement("span", null, "条"))), /* @__PURE__ */ React3.createElement("div", { className: "cadence-overview-metric" }, /* @__PURE__ */ React3.createElement("dt", null, "锚点总数"), /* @__PURE__ */ React3.createElement("dd", null, visible.current.anchors, /* @__PURE__ */ React3.createElement("span", null, "条"))), /* @__PURE__ */ React3.createElement("div", { className: "cadence-overview-metric" }, /* @__PURE__ */ React3.createElement("dt", null, "未关联反思的锚点"), /* @__PURE__ */ React3.createElement("dd", null, visible.current.unboundAnchors, /* @__PURE__ */ React3.createElement("span", null, "条")))), /* @__PURE__ */ React3.createElement("p", { className: "cadence-overview-archived" }, /* @__PURE__ */ React3.createElement("span", null, "已归档"), /* @__PURE__ */ React3.createElement("strong", null, visible.archived.reflections, " 条反思"), /* @__PURE__ */ React3.createElement("strong", null, visible.archived.anchors, " 条锚点"))), /* @__PURE__ */ React3.createElement("section", { className: "cadence-overview-card", "aria-labelledby": "cadence-overview-status-title" }, /* @__PURE__ */ React3.createElement("div", { className: "cadence-overview-card-head" }, /* @__PURE__ */ React3.createElement("h3", { id: "cadence-overview-status-title" }, "锚点当前状态"), /* @__PURE__ */ React3.createElement("span", null, "这 ", visible.current.anchors, " 条活跃锚点")), /* @__PURE__ */ React3.createElement("ul", { className: "cadence-overview-status-list" }, ANCHOR_STATUSES.map((status) => /* @__PURE__ */ React3.createElement("li", { key: status }, /* @__PURE__ */ React3.createElement("span", { className: `cadence-status-badge ${anchorStatusClass(status)}` }, status), /* @__PURE__ */ React3.createElement("strong", null, visible.current.statuses[status])))))), /* @__PURE__ */ React3.createElement("section", { className: "cadence-overview-card cadence-overview-period", "aria-labelledby": "cadence-overview-period-title" }, /* @__PURE__ */ React3.createElement("h3", { id: "cadence-overview-period-title" }, "周期小结 · ", RANGE_NAMES[visible.range]), /* @__PURE__ */ React3.createElement("dl", { className: "cadence-overview-period-list" }, /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement("dt", null, "新增反思"), /* @__PURE__ */ React3.createElement("dd", null, visible.period.newReflections, /* @__PURE__ */ React3.createElement("span", null, "条"))), /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement("dt", null, "新增锚点"), /* @__PURE__ */ React3.createElement("dd", null, visible.period.newAnchors, /* @__PURE__ */ React3.createElement("span", null, "条"))), /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement("dt", null, "最近有状态修改的锚点"), /* @__PURE__ */ React3.createElement("dd", null, visible.period.statusChangedAnchors, /* @__PURE__ */ React3.createElement("span", null, "条"))))), /* @__PURE__ */ React3.createElement("details", { className: "cadence-overview-explainer" }, /* @__PURE__ */ React3.createElement("summary", null, "如何统计"), /* @__PURE__ */ React3.createElement("p", null, "活跃数字不含已归档记录，并可按写下时间查看范围；新增按创建时间，最近修改过状态按最近一次手动修改时间。 这里只统计当前保存的记录，不代表完整历史趋势。"))));
+  )), !visible && loading && /* @__PURE__ */ React3.createElement("p", { className: "cadence-overview-loading", role: "status" }, "正在读取概览…"), visible && /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("div", { className: "cadence-overview-grid" }, /* @__PURE__ */ React3.createElement("section", { className: "cadence-overview-section cadence-overview-records", "aria-labelledby": "cadence-overview-records-title" }, /* @__PURE__ */ React3.createElement("h3", { id: "cadence-overview-records-title" }, "记录与关联"), /* @__PURE__ */ React3.createElement("dl", { className: "cadence-overview-metrics" }, /* @__PURE__ */ React3.createElement("div", { className: "cadence-overview-metric" }, /* @__PURE__ */ React3.createElement("dt", null, "反思总数"), /* @__PURE__ */ React3.createElement("dd", null, visible.current.reflections, /* @__PURE__ */ React3.createElement("span", null, "条"))), /* @__PURE__ */ React3.createElement("div", { className: "cadence-overview-metric" }, /* @__PURE__ */ React3.createElement("dt", null, "锚点总数"), /* @__PURE__ */ React3.createElement("dd", null, visible.current.anchors, /* @__PURE__ */ React3.createElement("span", null, "条"))), /* @__PURE__ */ React3.createElement("div", { className: "cadence-overview-metric" }, /* @__PURE__ */ React3.createElement("dt", null, "未关联反思的锚点"), /* @__PURE__ */ React3.createElement("dd", null, visible.current.unboundAnchors, /* @__PURE__ */ React3.createElement("span", null, "条")))), /* @__PURE__ */ React3.createElement("p", { className: "cadence-overview-archived" }, /* @__PURE__ */ React3.createElement("span", null, "已归档"), /* @__PURE__ */ React3.createElement("strong", null, visible.archived.reflections, " 条反思"), /* @__PURE__ */ React3.createElement("strong", null, visible.archived.anchors, " 条锚点"))), /* @__PURE__ */ React3.createElement("section", { className: "cadence-overview-section cadence-overview-status", "aria-labelledby": "cadence-overview-status-title" }, /* @__PURE__ */ React3.createElement("h3", { id: "cadence-overview-status-title" }, "锚点当前状态"), /* @__PURE__ */ React3.createElement("ul", { className: "cadence-overview-status-list" }, ANCHOR_STATUSES.map((status) => /* @__PURE__ */ React3.createElement("li", { key: status }, /* @__PURE__ */ React3.createElement("span", { className: `cadence-status-badge ${anchorStatusClass(status)}` }, status), /* @__PURE__ */ React3.createElement("strong", null, visible.current.statuses[status])))))), /* @__PURE__ */ React3.createElement("section", { className: "cadence-overview-section cadence-overview-period", "aria-labelledby": "cadence-overview-period-title" }, /* @__PURE__ */ React3.createElement("h3", { id: "cadence-overview-period-title" }, "周期小结 · ", RANGE_NAMES[visible.range]), /* @__PURE__ */ React3.createElement("dl", { className: "cadence-overview-period-list" }, /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement("dt", null, "新增反思"), /* @__PURE__ */ React3.createElement("dd", null, visible.period.newReflections, /* @__PURE__ */ React3.createElement("span", null, "条"))), /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement("dt", null, "新增锚点"), /* @__PURE__ */ React3.createElement("dd", null, visible.period.newAnchors, /* @__PURE__ */ React3.createElement("span", null, "条"))), /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement("dt", null, "最近有状态修改的锚点"), /* @__PURE__ */ React3.createElement("dd", null, visible.period.statusChangedAnchors, /* @__PURE__ */ React3.createElement("span", null, "条")))))));
 }
 
 // ../../modules/reflection/client/ReflectionReview.tsx
@@ -1342,7 +1375,14 @@ function markedSnippet(snippet, query) {
   if (index < 0) return snippet;
   return /* @__PURE__ */ React5.createElement(React5.Fragment, null, snippet.slice(0, index), /* @__PURE__ */ React5.createElement("mark", null, snippet.slice(index, index + query.length)), snippet.slice(index + query.length));
 }
-function ReflectionSearch({ apiBase: apiBase2, token, onOpenReflection, onOpenAnchor }) {
+function ReflectionSearch({
+  apiBase: apiBase2,
+  token,
+  onOpenReflection,
+  onOpenAnchor,
+  embedded = false,
+  onNavigate
+}) {
   const [input, setInput] = React5.useState("");
   const [response, setResponse] = React5.useState(null);
   const [loading, setLoading] = React5.useState(false);
@@ -1354,6 +1394,7 @@ function ReflectionSearch({ apiBase: apiBase2, token, onOpenReflection, onOpenAn
   const inputRef = React5.useRef(null);
   const tokenRef = token;
   const trimmed = input.trim();
+  const visible = embedded || expanded;
   React5.useEffect(() => () => {
     requestRef.current += 1;
   }, []);
@@ -1361,7 +1402,7 @@ function ReflectionSearch({ apiBase: apiBase2, token, onOpenReflection, onOpenAn
     if (expanded) inputRef.current?.focus();
   }, [expanded]);
   React5.useEffect(() => {
-    if (!expanded) return void 0;
+    if (!expanded || embedded) return void 0;
     function onPointerDown(event) {
       const target = event.target instanceof Node ? event.target : null;
       if (target && (toggleRef.current?.contains(target) || panelRef.current?.contains(target))) return;
@@ -1388,7 +1429,7 @@ function ReflectionSearch({ apiBase: apiBase2, token, onOpenReflection, onOpenAn
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [expanded]);
+  }, [embedded, expanded]);
   async function runSearch(event) {
     event.preventDefault();
     if (loading) return;
@@ -1430,10 +1471,11 @@ function ReflectionSearch({ apiBase: apiBase2, token, onOpenReflection, onOpenAn
   function openResult(result) {
     clearSearch();
     setExpanded(false);
+    onNavigate?.();
     if (result.kind === "anchor") onOpenAnchor(result.id);
     else onOpenReflection(result.kind === "reflection" ? result.id : result.reflectionId ?? "");
   }
-  return /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(
+  return /* @__PURE__ */ React5.createElement(React5.Fragment, null, !embedded && /* @__PURE__ */ React5.createElement(
     "button",
     {
       ref: toggleRef,
@@ -1447,7 +1489,7 @@ function ReflectionSearch({ apiBase: apiBase2, token, onOpenReflection, onOpenAn
       }
     },
     expanded ? "收起搜索" : "搜索"
-  ), expanded && /* @__PURE__ */ React5.createElement(
+  ), visible && /* @__PURE__ */ React5.createElement(
     "section",
     {
       ref: panelRef,
@@ -1559,6 +1601,8 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
   const noticeTimerRef = React6.useRef(null);
   const [archiveBusyId, setArchiveBusyId] = React6.useState(null);
   const [reviewOpen, setReviewOpen] = React6.useState(false);
+  const [toolsOpen, setToolsOpen] = React6.useState(false);
+  const [overflowOpen, setOverflowOpen] = React6.useState(false);
   const [editor, setEditor] = React6.useState(null);
   const [body, setBody] = React6.useState("");
   const [selectedIds, setSelectedIds] = React6.useState([]);
@@ -1594,12 +1638,30 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
   const overlayWasOpenRef = React6.useRef(false);
   const focusAnchorNonceRef = React6.useRef(0);
   const reflectionCardRefs = React6.useRef(/* @__PURE__ */ new Map());
+  const overflowRef = React6.useRef(null);
   const overlayOpen = editor !== null || dimensionsOpen || reviewOpen;
   const dirty = editor !== null && (body !== editor.initialBody || newNames.trim() !== "" || !sameIds(selectedIds, editor.initialDimensionIds) || removedIds.length > 0 || chosenIds.length > 0 || newAnchorDrafts.length > 0);
   const tokenRef = token;
   React6.useEffect(() => () => {
     if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
   }, []);
+  React6.useEffect(() => {
+    if (!overflowOpen) return void 0;
+    function onPointerDown(event) {
+      const target = event.target instanceof Node ? event.target : null;
+      if (target && overflowRef.current?.contains(target)) return;
+      setOverflowOpen(false);
+    }
+    function onKeyDown(event) {
+      if (event.key === "Escape") setOverflowOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [overflowOpen]);
   function setNotice(message, undo = null) {
     if (noticeTimerRef.current !== null) {
       window.clearTimeout(noticeTimerRef.current);
@@ -2011,6 +2073,7 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
   function openReview() {
     rememberFocusTarget();
     setNotice("");
+    setOverflowOpen(false);
     setReviewOpen(true);
   }
   function closeReview() {
@@ -2024,6 +2087,7 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
     setRenamingName("");
     setConfirmingDimensionId(null);
     setDimensionError("");
+    setOverflowOpen(false);
     setDimensionsOpen(true);
   }
   function requestCloseDimensions() {
@@ -2130,6 +2194,7 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
   }
   const filteredDimension = dimensions.find((dimension) => dimension.id === filterId);
   const visibleReflections = reflections.filter((entry) => withinReviewRange(entry.createdAt, range));
+  const reflectionFilterCount = (filterId !== "" ? 1 : 0) + (range !== "all" ? 1 : 0) + (archiveView === "archived" ? 1 : 0);
   const characterCount = [...body].length;
   const previewNewNames = splitNewNames(newNames).filter((name, index, list) => list.findIndex((item) => item.toLocaleLowerCase() === name.toLocaleLowerCase()) === index);
   const boundAnchors = editor?.mode === "edit" ? allAnchors.filter((anchor) => anchor.reflectionId === editor.id) : [];
@@ -2151,6 +2216,8 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
     setFocusAnchor(null);
     setPendingReflectionId(null);
     setLocatedReflectionId(null);
+    setToolsOpen(false);
+    setOverflowOpen(false);
     setSection(next);
     if (next === "reflections") void refreshData(filterId, archiveView);
   }
@@ -2182,7 +2249,7 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
       "aria-hidden": overlayOpen || void 0,
       inert: overlayOpen ? true : void 0
     },
-    /* @__PURE__ */ React6.createElement("nav", { className: "cadence-reflection-tabs", role: "tablist", "aria-label": "反思、锚点与概览" }, /* @__PURE__ */ React6.createElement(
+    /* @__PURE__ */ React6.createElement("header", { className: "cadence-reflection-topbar" }, /* @__PURE__ */ React6.createElement("nav", { className: "cadence-reflection-tabs", role: "tablist", "aria-label": "反思、锚点与概览" }, /* @__PURE__ */ React6.createElement(
       "button",
       {
         type: "button",
@@ -2212,58 +2279,72 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
         onClick: () => switchSection("overview")
       },
       "概览"
-    )),
-    /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-top-actions" }, /* @__PURE__ */ React6.createElement(
+    )), /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-top-actions" }, section === "reflections" && archiveView === "active" && /* @__PURE__ */ React6.createElement(
+      "button",
+      {
+        ref: writeButtonRef,
+        type: "button",
+        className: "cadence-button cadence-button-primary cadence-reflection-write",
+        onClick: openCreate,
+        disabled: listLoading
+      },
+      "写一条反思"
+    ), section !== "overview" && /* @__PURE__ */ React6.createElement(
       "button",
       {
         type: "button",
-        className: "cadence-reflection-review-trigger",
-        onClick: openReview,
-        "aria-haspopup": "dialog"
+        className: "cadence-reflection-tool-toggle",
+        "aria-expanded": toolsOpen,
+        "aria-controls": "cadence-reflection-tools",
+        onClick: () => setToolsOpen((open) => !open)
+      },
+      section === "reflections" ? `筛选${reflectionFilterCount > 0 ? ` · ${reflectionFilterCount}` : ""}` : "搜索"
+    ), /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-overflow", ref: overflowRef }, /* @__PURE__ */ React6.createElement(
+      "button",
+      {
+        type: "button",
+        className: "cadence-reflection-overflow-trigger",
+        "aria-label": "更多操作",
+        "aria-haspopup": "menu",
+        "aria-expanded": overflowOpen,
+        onClick: () => setOverflowOpen((open) => !open)
+      },
+      "···"
+    ), overflowOpen && /* @__PURE__ */ React6.createElement("div", { className: "cadence-overflow-menu", role: "menu", "aria-label": "更多操作" }, /* @__PURE__ */ React6.createElement(
+      "button",
+      {
+        type: "button",
+        role: "menuitem",
+        onClick: () => {
+          setOverflowOpen(false);
+          openReview();
+        }
       },
       "回顾"
-    ), section !== "overview" && /* @__PURE__ */ React6.createElement(
+    ), /* @__PURE__ */ React6.createElement(
+      "button",
+      {
+        type: "button",
+        role: "menuitem",
+        onClick: () => {
+          setOverflowOpen(false);
+          openDimensions();
+        }
+      },
+      "管理维度"
+    ))))),
+    section !== "overview" && toolsOpen && /* @__PURE__ */ React6.createElement("div", { id: "cadence-reflection-tools", className: "cadence-reflection-tools-panel" }, /* @__PURE__ */ React6.createElement(
       ReflectionSearch,
       {
         key: section,
         apiBase: apiBase2,
         token: tokenRef,
+        embedded: true,
+        onNavigate: () => setToolsOpen(false),
         onOpenReflection: showReflectionTarget,
         onOpenAnchor: showAnchorFromSearch
       }
-    )),
-    section === "overview" ? /* @__PURE__ */ React6.createElement(ReflectionOverview, { apiBase: apiBase2, token: tokenRef }) : section === "anchors" ? /* @__PURE__ */ React6.createElement(
-      AnchorWorkspace,
-      {
-        apiBase: apiBase2,
-        token: tokenRef,
-        sourceReflectionId: anchorSourceId,
-        onClearSourceFilter: () => setAnchorSourceId(null),
-        onViewReflection: showReflectionTarget,
-        focusAnchor
-      }
-    ) : /* @__PURE__ */ React6.createElement(React6.Fragment, null, notice && !overlayOpen && /* @__PURE__ */ React6.createElement("div", { className: "cadence-alert cadence-alert-success cadence-reflection-notice", role: "status" }, /* @__PURE__ */ React6.createElement("span", null, notice), noticeUndo && /* @__PURE__ */ React6.createElement(
-      "button",
-      {
-        type: "button",
-        className: "cadence-button cadence-button-secondary cadence-button-compact",
-        onClick: () => {
-          const undo = noticeUndo;
-          setNoticeUndo(null);
-          void undo();
-        }
-      },
-      "撤销"
-    )), listError && /* @__PURE__ */ React6.createElement("div", { className: "cadence-alert cadence-reflection-error", role: "alert" }, /* @__PURE__ */ React6.createElement("span", null, listError), /* @__PURE__ */ React6.createElement(
-      "button",
-      {
-        type: "button",
-        className: "cadence-button cadence-button-secondary cadence-button-compact",
-        onClick: () => void refreshData(filterId, archiveView),
-        disabled: listLoading
-      },
-      "重新读取"
-    )), /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-toolbar", role: "group", "aria-label": "反思工具栏" }, /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-toolbar-left" }, /* @__PURE__ */ React6.createElement("div", { className: "cadence-segmented cadence-list-view cadence-reflection-view-switch", role: "group", "aria-label": "查看当前或已归档的反思" }, /* @__PURE__ */ React6.createElement(
+    ), section === "reflections" && /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-tools-row" }, /* @__PURE__ */ React6.createElement("div", { className: "cadence-segmented cadence-list-view cadence-reflection-view-switch", role: "group", "aria-label": "查看当前或已归档的反思" }, /* @__PURE__ */ React6.createElement(
       "button",
       {
         type: "button",
@@ -2309,26 +2390,18 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
       },
       /* @__PURE__ */ React6.createElement("span", { className: "cadence-reflection-chip-name" }, dimension.name),
       /* @__PURE__ */ React6.createElement("span", { className: "cadence-reflection-chip-count" }, dimension.reflectionCount)
-    ))), /* @__PURE__ */ React6.createElement(
+    ))), (filterId !== "" || range !== "all") && /* @__PURE__ */ React6.createElement(
       "button",
       {
         type: "button",
-        className: "cadence-button cadence-button-quiet cadence-button-compact cadence-reflection-manage",
-        onClick: openDimensions,
-        disabled: listLoading
+        className: "cadence-button cadence-button-quiet cadence-button-compact cadence-clear-filters",
+        onClick: () => {
+          if (filterId !== "") void chooseFilter("");
+          setRange("all");
+        }
       },
-      "管理维度"
-    )), archiveView === "active" && /* @__PURE__ */ React6.createElement(
-      "button",
-      {
-        ref: writeButtonRef,
-        type: "button",
-        className: "cadence-button cadence-button-primary cadence-reflection-write",
-        onClick: openCreate,
-        disabled: listLoading
-      },
-      "写一条反思"
-    )), /* @__PURE__ */ React6.createElement("div", { className: "cadence-list-filters", role: "group", "aria-label": "按写下时间筛选" }, /* @__PURE__ */ React6.createElement("span", { className: "cadence-list-filter-label" }, "写下时间"), /* @__PURE__ */ React6.createElement("div", { className: "cadence-segmented cadence-list-range" }, REVIEW_RANGES.map((option) => /* @__PURE__ */ React6.createElement(
+      "清除筛选"
+    )), /* @__PURE__ */ React6.createElement("div", { className: "cadence-list-filters cadence-reflection-time-filters", role: "group", "aria-label": "按写下时间筛选" }, /* @__PURE__ */ React6.createElement("span", { className: "cadence-list-filter-label" }, "写下时间"), /* @__PURE__ */ React6.createElement("div", { className: "cadence-segmented cadence-list-range" }, REVIEW_RANGES.map((option) => /* @__PURE__ */ React6.createElement(
       "button",
       {
         key: option.value,
@@ -2338,7 +2411,39 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
         onClick: () => setRange(option.value)
       },
       option.label
-    )))), archiveView === "archived" && /* @__PURE__ */ React6.createElement("p", { className: "cadence-archive-view-note", role: "note" }, "这里收藏着暂时放下的反思。它们不会出现在日常列表、搜索和活跃数字里，随时可以恢复。"), /* @__PURE__ */ React6.createElement("section", { className: "cadence-reflection-timeline", "aria-label": "反思列表", "aria-busy": listLoading }, visibleReflections.length > 0 ? /* @__PURE__ */ React6.createElement("ol", { className: "cadence-reflection-entries" }, visibleReflections.map((entry) => /* @__PURE__ */ React6.createElement(
+    )))))),
+    section === "overview" ? /* @__PURE__ */ React6.createElement(ReflectionOverview, { apiBase: apiBase2, token: tokenRef }) : section === "anchors" ? /* @__PURE__ */ React6.createElement(
+      AnchorWorkspace,
+      {
+        apiBase: apiBase2,
+        token: tokenRef,
+        sourceReflectionId: anchorSourceId,
+        onClearSourceFilter: () => setAnchorSourceId(null),
+        onViewReflection: showReflectionTarget,
+        focusAnchor
+      }
+    ) : /* @__PURE__ */ React6.createElement(React6.Fragment, null, notice && !overlayOpen && /* @__PURE__ */ React6.createElement("div", { className: "cadence-alert cadence-alert-success cadence-reflection-notice", role: "status" }, /* @__PURE__ */ React6.createElement("span", null, notice), noticeUndo && /* @__PURE__ */ React6.createElement(
+      "button",
+      {
+        type: "button",
+        className: "cadence-button cadence-button-secondary cadence-button-compact",
+        onClick: () => {
+          const undo = noticeUndo;
+          setNoticeUndo(null);
+          void undo();
+        }
+      },
+      "撤销"
+    )), listError && /* @__PURE__ */ React6.createElement("div", { className: "cadence-alert cadence-reflection-error", role: "alert" }, /* @__PURE__ */ React6.createElement("span", null, listError), /* @__PURE__ */ React6.createElement(
+      "button",
+      {
+        type: "button",
+        className: "cadence-button cadence-button-secondary cadence-button-compact",
+        onClick: () => void refreshData(filterId, archiveView),
+        disabled: listLoading
+      },
+      "重新读取"
+    )), archiveView === "archived" && /* @__PURE__ */ React6.createElement("p", { className: "cadence-archive-view-note", role: "note" }, "这里收藏着暂时放下的反思，可随时恢复。"), /* @__PURE__ */ React6.createElement("section", { className: "cadence-reflection-timeline", "aria-label": "反思列表", "aria-busy": listLoading }, visibleReflections.length > 0 ? /* @__PURE__ */ React6.createElement("ol", { className: "cadence-reflection-entries" }, visibleReflections.map((entry) => /* @__PURE__ */ React6.createElement(
       "li",
       {
         key: entry.id,
@@ -2356,7 +2461,7 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
         /* @__PURE__ */ React6.createElement("h3", { id: `cadence-reflection-${entry.id}`, className: "cadence-visually-hidden" }, "反思正文"),
         /* @__PURE__ */ React6.createElement("p", { className: "cadence-reflection-body" }, entry.body),
         entry.dimensions.length > 0 && /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-entry-tags", "aria-label": "已选维度" }, entry.dimensions.map((tag) => /* @__PURE__ */ React6.createElement("span", { key: tag.id }, tag.name))),
-        /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-entry-anchors" }, /* @__PURE__ */ React6.createElement("span", { className: "cadence-reflection-anchor-summary" }, anchorSummary(entry)), /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-anchor-links" }, archiveView === "active" && /* @__PURE__ */ React6.createElement(
+        /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-entry-anchors" }, /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-anchor-summary", "aria-label": anchorSummary(entry) }, entry.anchorCount > 0 ? /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement("span", { className: "cadence-anchor-summary-label" }, "锚点 ", entry.anchorCount), ANCHOR_STATUSES.filter((status) => (entry.anchorStatusCounts?.[status] ?? 0) > 0).map((status) => /* @__PURE__ */ React6.createElement("span", { key: status, className: `cadence-anchor-summary-chip ${anchorStatusClass(status)}` }, status, " ", entry.anchorStatusCounts?.[status] ?? 0))) : /* @__PURE__ */ React6.createElement("span", { className: "cadence-anchor-summary-label" }, "暂无锚点")), /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-anchor-links" }, archiveView === "active" && /* @__PURE__ */ React6.createElement(
           "button",
           {
             type: "button",
@@ -2365,7 +2470,7 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
             disabled: listLoading,
             "aria-label": "编辑这条反思并转到锚点区"
           },
-          "添加"
+          "添加锚点"
         ), /* @__PURE__ */ React6.createElement(
           "button",
           {
@@ -2375,7 +2480,7 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
             disabled: listLoading,
             "aria-label": "查看这条反思的锚点"
           },
-          "查看"
+          "查看锚点"
         ))),
         /* @__PURE__ */ React6.createElement("footer", { className: "cadence-reflection-entry-foot" }, /* @__PURE__ */ React6.createElement("p", { className: "cadence-reflection-time" }, /* @__PURE__ */ React6.createElement("time", { dateTime: entry.createdAt }, formatReflectionTime(entry.createdAt)), entry.updatedAt !== entry.createdAt && /* @__PURE__ */ React6.createElement("span", null, " · 已编辑"), entry.archivedAt && /* @__PURE__ */ React6.createElement("span", null, " · 归档于 ", formatReflectionTime(entry.archivedAt))), /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-card-actions" }, archiveView === "archived" ? /* @__PURE__ */ React6.createElement(
           "button",
@@ -2386,26 +2491,31 @@ function ReflectionWorkspace({ apiBase: apiBase2, token }) {
             disabled: listLoading || archiveBusyId !== null
           },
           archiveBusyId === entry.id ? "正在恢复…" : "恢复到日常列表"
-        ) : /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(
+        ) : /* @__PURE__ */ React6.createElement("details", { className: "cadence-card-menu" }, /* @__PURE__ */ React6.createElement("summary", { "aria-label": `更多操作：${excerpt2(entry.body, 24)}` }, "···"), /* @__PURE__ */ React6.createElement("div", { className: "cadence-overflow-menu", role: "menu" }, /* @__PURE__ */ React6.createElement(
           "button",
           {
             type: "button",
-            className: "cadence-button cadence-button-quiet cadence-button-compact",
-            onClick: () => void changeReflectionArchive(entry, true),
-            disabled: listLoading || archiveBusyId !== null,
-            "aria-label": `归档这条反思：${excerpt2(entry.body, 24)}`
+            role: "menuitem",
+            onClick: (event) => {
+              event.currentTarget.closest("details")?.removeAttribute("open");
+              openEdit(entry);
+            },
+            disabled: listLoading
           },
-          archiveBusyId === entry.id ? "正在归档…" : "归档"
+          "编辑"
         ), /* @__PURE__ */ React6.createElement(
           "button",
           {
             type: "button",
-            className: "cadence-button cadence-button-secondary cadence-button-compact",
-            onClick: () => openEdit(entry),
-            disabled: listLoading
+            role: "menuitem",
+            onClick: (event) => {
+              event.currentTarget.closest("details")?.removeAttribute("open");
+              void changeReflectionArchive(entry, true);
+            },
+            disabled: listLoading || archiveBusyId !== null
           },
-          "编辑"
-        ))))
+          archiveBusyId === entry.id ? "正在归档…" : "归档"
+        )))))
       )
     ))) : !listLoading && !listError ? /* @__PURE__ */ React6.createElement("div", { className: "cadence-reflection-empty" }, /* @__PURE__ */ React6.createElement("p", null, range !== "all" ? `这个时间范围里没有${archiveView === "archived" ? "已归档的" : ""}反思。可以切回“全部”看看。` : archiveView === "archived" ? filteredDimension ? `维度“${filteredDimension.name}”下没有已归档的反思。可以换一个维度看看。` : "还没有已归档的反思。暂时放下的内容会出现在这里，随时可以恢复。" : filteredDimension ? `维度“${filteredDimension.name}”下还没有反思。可以换一个维度，或写一条并选择它。` : "还没有反思。想留下什么，就从「写一条反思」开始。"), (filteredDimension || range !== "all") && /* @__PURE__ */ React6.createElement(
       "button",
@@ -2776,7 +2886,9 @@ function BrandMark() {
 function SetupScreen({
   apiBase: apiBase2,
   credentialFile,
-  onAuthenticated
+  notice,
+  onAuthenticated,
+  onRestored
 }) {
   const [credential, setCredential] = React7.useState("");
   const [username, setUsername] = React7.useState("");
@@ -2788,6 +2900,10 @@ function SetupScreen({
   const [revealBusy, setRevealBusy] = React7.useState(false);
   const [revealError, setRevealError] = React7.useState("");
   const [copied, setCopied] = React7.useState(false);
+  const [restoreFile, setRestoreFile] = React7.useState(null);
+  const [restoreConfirming, setRestoreConfirming] = React7.useState(false);
+  const [restoreBusy, setRestoreBusy] = React7.useState(false);
+  const [restoreError, setRestoreError] = React7.useState("");
   async function reveal() {
     setRevealBusy(true);
     setRevealError("");
@@ -2813,8 +2929,28 @@ function SetupScreen({
       setRevealError("无法自动复制，请手动选中凭据复制。");
     }
   }
+  async function restoreFromBackup() {
+    if (!restoreFile) return;
+    if (!credential.trim()) {
+      setRestoreError("请先在上方查看并填入这台电脑的首次设置凭据，再恢复备份。");
+      setRestoreConfirming(false);
+      return;
+    }
+    setRestoreBusy(true);
+    setRestoreError("");
+    try {
+      const result = await restoreFirstRunBackup(apiBase2, credential, restoreFile);
+      onRestored(result);
+    } catch (caught) {
+      setRestoreConfirming(false);
+      setRestoreError(errorMessage(caught));
+    } finally {
+      setRestoreBusy(false);
+    }
+  }
   async function submit(event) {
     event.preventDefault();
+    if (restoreBusy) return;
     setError("");
     if (password !== confirm) {
       setError("两次输入的密码不一致。");
@@ -2833,7 +2969,7 @@ function SetupScreen({
       setBusy(false);
     }
   }
-  return /* @__PURE__ */ React7.createElement("main", { className: "cadence-center" }, /* @__PURE__ */ React7.createElement("section", { className: "cadence-auth-card", "aria-labelledby": "cadence-setup-title" }, /* @__PURE__ */ React7.createElement(BrandMark, null), /* @__PURE__ */ React7.createElement("p", { className: "cadence-eyebrow" }, "Cadence · 首次设置"), /* @__PURE__ */ React7.createElement("h1", { id: "cadence-setup-title" }, "创建你的本机账号"), /* @__PURE__ */ React7.createElement("p", { className: "cadence-lede" }, "这是这台机器上的第一个账号。先取用一次性设置凭据，再为自己设置登录信息。"), /* @__PURE__ */ React7.createElement("div", { className: "cadence-credential-box" }, revealed ? /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement("p", null, "首次设置凭据（仅在你创建账号前有效）"), /* @__PURE__ */ React7.createElement("div", { className: "cadence-credential-value" }, /* @__PURE__ */ React7.createElement("code", { "aria-label": "首次设置凭据" }, revealed.credential), /* @__PURE__ */ React7.createElement("span", null, /* @__PURE__ */ React7.createElement("button", { type: "button", className: "cadence-button cadence-button-quiet", onClick: copyCredential }, copied ? "已复制" : "复制"), /* @__PURE__ */ React7.createElement(
+  return /* @__PURE__ */ React7.createElement("main", { className: "cadence-center" }, /* @__PURE__ */ React7.createElement("section", { className: "cadence-auth-card", "aria-labelledby": "cadence-setup-title" }, /* @__PURE__ */ React7.createElement(BrandMark, null), /* @__PURE__ */ React7.createElement("p", { className: "cadence-eyebrow" }, "Cadence · 首次设置"), /* @__PURE__ */ React7.createElement("h1", { id: "cadence-setup-title" }, "创建你的本机账号"), /* @__PURE__ */ React7.createElement("p", { className: "cadence-lede" }, "这是这台机器上的第一个账号。先取用一次性设置凭据，再为自己设置登录信息；如果已在别的电脑用过 Cadence，也可以直接从备份恢复。"), notice && /* @__PURE__ */ React7.createElement("p", { className: "cadence-alert cadence-alert-success", role: "status" }, notice), /* @__PURE__ */ React7.createElement("div", { className: "cadence-credential-box" }, revealed ? /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement("p", null, "首次设置凭据（仅在你创建账号前有效）"), /* @__PURE__ */ React7.createElement("div", { className: "cadence-credential-value" }, /* @__PURE__ */ React7.createElement("code", { "aria-label": "首次设置凭据" }, revealed.credential), /* @__PURE__ */ React7.createElement("span", null, /* @__PURE__ */ React7.createElement("button", { type: "button", className: "cadence-button cadence-button-quiet", onClick: copyCredential }, copied ? "已复制" : "复制"), /* @__PURE__ */ React7.createElement(
     "button",
     {
       type: "button",
@@ -2847,10 +2983,57 @@ function SetupScreen({
       type: "button",
       className: "cadence-button cadence-button-secondary",
       onClick: reveal,
-      disabled: revealBusy
+      disabled: revealBusy || restoreBusy
     },
     revealBusy ? "正在读取…" : "查看本机设置凭据"
-  )), revealError && /* @__PURE__ */ React7.createElement("p", { className: "cadence-alert", role: "alert" }, revealError, credentialFile ? ` 备用文件：${credentialFile}` : "")), /* @__PURE__ */ React7.createElement("form", { onSubmit: submit, noValidate: true, style: { marginTop: 22 } }, /* @__PURE__ */ React7.createElement("div", { className: "cadence-field" }, /* @__PURE__ */ React7.createElement("label", { htmlFor: "cadence-setup-code" }, "首次设置凭据"), /* @__PURE__ */ React7.createElement(
+  )), revealError && /* @__PURE__ */ React7.createElement("p", { className: "cadence-alert", role: "alert" }, revealError, credentialFile ? ` 备用文件：${credentialFile}` : "")), /* @__PURE__ */ React7.createElement("details", { className: "cadence-firstrun-restore" }, /* @__PURE__ */ React7.createElement("summary", null, "已在另一台电脑用过 Cadence？从备份恢复"), /* @__PURE__ */ React7.createElement("p", null, "不用先创建新账号：从备份恢复后，备份里的账号和全部数据会带到这台电脑，之后直接用原来的用户名和密码登录。 请先在上方查看并填入这台电脑的首次设置凭据，再选择备份文件。"), /* @__PURE__ */ React7.createElement("label", { className: "cadence-backup-file", htmlFor: "cadence-firstrun-restore-file" }, /* @__PURE__ */ React7.createElement("span", null, restoreFile ? `已选择：${restoreFile.name}（${formatBytes(restoreFile.size)}）` : "选择 Cadence 备份文件（.zip）"), /* @__PURE__ */ React7.createElement(
+    "input",
+    {
+      id: "cadence-firstrun-restore-file",
+      type: "file",
+      accept: ".zip,application/zip",
+      disabled: restoreBusy || busy,
+      onChange: (event) => {
+        setRestoreFile(event.target.files?.[0] ?? null);
+        setRestoreConfirming(false);
+        setRestoreError("");
+      }
+    }
+  )), restoreConfirming ? /* @__PURE__ */ React7.createElement("div", { className: "cadence-restore-confirm", role: "alertdialog", "aria-labelledby": "cadence-firstrun-restore-confirm-title" }, /* @__PURE__ */ React7.createElement("h3", { id: "cadence-firstrun-restore-confirm-title" }, "确认用这份备份替换这台电脑的当前数据？"), /* @__PURE__ */ React7.createElement("p", null, "恢复会创建备份里的账号并恢复其数据；完成后不需要再创建账号，直接使用备份中的原用户名和密码登录。 当前数据会先另存一份恢复前备份。"), /* @__PURE__ */ React7.createElement("div", { className: "cadence-backup-toolbar" }, /* @__PURE__ */ React7.createElement(
+    "button",
+    {
+      type: "button",
+      className: "cadence-button cadence-button-primary",
+      onClick: () => void restoreFromBackup(),
+      disabled: restoreBusy || busy || !restoreFile
+    },
+    restoreBusy ? "正在校验、备份并恢复…" : "确认恢复备份"
+  ), /* @__PURE__ */ React7.createElement(
+    "button",
+    {
+      type: "button",
+      className: "cadence-button cadence-button-quiet",
+      onClick: () => setRestoreConfirming(false),
+      disabled: restoreBusy
+    },
+    "取消"
+  ))) : /* @__PURE__ */ React7.createElement("div", { className: "cadence-backup-toolbar" }, /* @__PURE__ */ React7.createElement(
+    "button",
+    {
+      type: "button",
+      className: "cadence-button cadence-button-secondary",
+      onClick: () => {
+        if (!credential.trim()) {
+          setRestoreError("请先在上方查看并填入这台电脑的首次设置凭据，再恢复备份。");
+          return;
+        }
+        setRestoreError("");
+        setRestoreConfirming(true);
+      },
+      disabled: !restoreFile || restoreBusy || busy
+    },
+    "检查并恢复选中的备份…"
+  )), restoreError && /* @__PURE__ */ React7.createElement("p", { className: "cadence-alert", role: "alert" }, restoreError)), /* @__PURE__ */ React7.createElement("form", { onSubmit: submit, noValidate: true, style: { marginTop: 22 } }, /* @__PURE__ */ React7.createElement("div", { className: "cadence-field" }, /* @__PURE__ */ React7.createElement("label", { htmlFor: "cadence-setup-code" }, "首次设置凭据"), /* @__PURE__ */ React7.createElement(
     "input",
     {
       id: "cadence-setup-code",
@@ -2861,7 +3044,7 @@ function SetupScreen({
       autoComplete: "off",
       autoCapitalize: "characters",
       spellCheck: false,
-      disabled: busy,
+      disabled: busy || restoreBusy,
       required: true
     }
   )), /* @__PURE__ */ React7.createElement("div", { className: "cadence-field" }, /* @__PURE__ */ React7.createElement("label", { htmlFor: "cadence-setup-username" }, "用户名"), /* @__PURE__ */ React7.createElement(
@@ -2873,7 +3056,7 @@ function SetupScreen({
       autoComplete: "username",
       maxLength: 64,
       placeholder: "例如：小林",
-      disabled: busy,
+      disabled: busy || restoreBusy,
       required: true
     }
   ), /* @__PURE__ */ React7.createElement("p", { className: "cadence-hint" }, "1–64 个字符。当前仅支持这一个本机账号。")), /* @__PURE__ */ React7.createElement("div", { className: "cadence-field" }, /* @__PURE__ */ React7.createElement("label", { htmlFor: "cadence-setup-password" }, "密码"), /* @__PURE__ */ React7.createElement(
@@ -2886,7 +3069,7 @@ function SetupScreen({
       autoComplete: "new-password",
       minLength: 8,
       placeholder: "至少 8 个字符",
-      disabled: busy,
+      disabled: busy || restoreBusy,
       required: true
     }
   )), /* @__PURE__ */ React7.createElement("div", { className: "cadence-field" }, /* @__PURE__ */ React7.createElement("label", { htmlFor: "cadence-setup-confirm" }, "再次输入密码"), /* @__PURE__ */ React7.createElement(
@@ -2899,10 +3082,10 @@ function SetupScreen({
       autoComplete: "new-password",
       minLength: 8,
       placeholder: "确认刚才的密码",
-      disabled: busy,
+      disabled: busy || restoreBusy,
       required: true
     }
-  )), error && /* @__PURE__ */ React7.createElement("p", { className: "cadence-alert", role: "alert" }, error), /* @__PURE__ */ React7.createElement("div", { className: "cadence-actions" }, /* @__PURE__ */ React7.createElement("button", { type: "submit", className: "cadence-button cadence-button-primary cadence-button-block", disabled: busy }, busy ? "正在创建账号…" : "完成设置并进入 Cadence")), /* @__PURE__ */ React7.createElement("p", { className: "cadence-mutation-note" }, "账号创建成功后，首次设置凭据立即作废；之后使用用户名和密码登录。"))));
+  )), error && /* @__PURE__ */ React7.createElement("p", { className: "cadence-alert", role: "alert" }, error), /* @__PURE__ */ React7.createElement("div", { className: "cadence-actions" }, /* @__PURE__ */ React7.createElement("button", { type: "submit", className: "cadence-button cadence-button-primary cadence-button-block", disabled: busy || restoreBusy }, busy ? "正在创建账号…" : "完成设置并进入 Cadence")), /* @__PURE__ */ React7.createElement("p", { className: "cadence-mutation-note" }, "账号创建成功后，首次设置凭据立即作废；之后使用用户名和密码登录。"))));
 }
 function LoginScreen({
   apiBase: apiBase2,
@@ -3269,13 +3452,43 @@ function CadenceApp({ apiBase: apiBase2, embedded = false, onRequestClose }) {
     );
     setPhase("login");
   }
+  async function restoredFromSetup(result) {
+    tokenRef.current = null;
+    clearStoredToken();
+    setUser(null);
+    const orphanNote = result.orphaned.length > 0 ? ` ${result.orphaned.length} 个缺失模块的数据已保留在 orphan 目录，未加载、未删除。` : "";
+    const summary = `恢复完成，原登录会话已失效。恢复前备份：${result.preRestoreBackup.filename}。${orphanNote}`;
+    try {
+      const status = await apiRequest(apiBase2, "/setup/status");
+      setCredentialFile(status.setupCredentialFile);
+      if (status.setupRequired) {
+        setRestoreNotice(`${summary} 这份备份里没有可用账号。这台电脑已重新生成首次设置凭据，请重新查看凭据并继续创建本机账号。`);
+        await bootstrap();
+      } else {
+        setRestoreNotice(`${summary} 请使用备份中的原用户名和密码登录。`);
+        setPhase("login");
+      }
+    } catch (caught) {
+      setFatalError(errorMessage(caught));
+      setPhase("fatal");
+    }
+  }
   let content;
   if (phase === "loading") {
     content = /* @__PURE__ */ React7.createElement("main", { className: "cadence-center" }, /* @__PURE__ */ React7.createElement("div", { className: "cadence-loading", role: "status", "aria-live": "polite" }, /* @__PURE__ */ React7.createElement("span", { className: "cadence-spinner", "aria-hidden": "true" }), /* @__PURE__ */ React7.createElement("span", null, "正在连接 Cadence 本机服务…")));
   } else if (phase === "fatal") {
     content = /* @__PURE__ */ React7.createElement("main", { className: "cadence-center" }, /* @__PURE__ */ React7.createElement("section", { className: "cadence-fatal", role: "alert" }, /* @__PURE__ */ React7.createElement(BrandMark, null), /* @__PURE__ */ React7.createElement("p", { className: "cadence-eyebrow" }, "Cadence · 连接未完成"), /* @__PURE__ */ React7.createElement("h1", null, "无法打开 Cadence"), /* @__PURE__ */ React7.createElement("p", { className: "cadence-lede" }, fatalError), /* @__PURE__ */ React7.createElement("p", null, /* @__PURE__ */ React7.createElement("code", null, apiBase2)), /* @__PURE__ */ React7.createElement("div", { className: "cadence-actions", style: { justifyContent: "center" } }, /* @__PURE__ */ React7.createElement("button", { type: "button", className: "cadence-button cadence-button-primary", onClick: () => void bootstrap() }, "重新连接"))));
   } else if (phase === "setup") {
-    content = /* @__PURE__ */ React7.createElement(SetupScreen, { apiBase: apiBase2, credentialFile, onAuthenticated: authenticated });
+    content = /* @__PURE__ */ React7.createElement(
+      SetupScreen,
+      {
+        apiBase: apiBase2,
+        credentialFile,
+        notice: restoreNotice,
+        onAuthenticated: authenticated,
+        onRestored: (result) => void restoredFromSetup(result)
+      }
+    );
   } else if (phase === "login") {
     content = /* @__PURE__ */ React7.createElement(LoginScreen, { apiBase: apiBase2, notice: restoreNotice, onAuthenticated: authenticated });
   } else if (user) {
@@ -3487,6 +3700,13 @@ var CADENCE_STYLES = `
 .cadence-restore-confirm h3 { margin: 0 0 7px; font-size: 15px; }
 .cadence-restore-confirm p { margin: 0; color: #655c49; font-size: 13px; line-height: 1.7; }
 .cadence-alert-success { background: #edf5ef; border-color: #c6dccc; color: #31544a; }
+.cadence-firstrun-restore { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--c-line); }
+.cadence-firstrun-restore summary { cursor: pointer; color: var(--c-accent-strong); font-size: 13px; font-weight: 650; }
+.cadence-firstrun-restore summary:hover { color: var(--c-accent); }
+.cadence-firstrun-restore > p { margin: 12px 0 0; color: var(--c-muted); font-size: 13px; line-height: 1.7; }
+.cadence-firstrun-restore .cadence-backup-file { margin-top: 12px; }
+.cadence-firstrun-restore .cadence-backup-toolbar { margin-top: 12px; }
+.cadence-firstrun-restore .cadence-restore-confirm { margin-top: 14px; }
 .cadence-mobile-brand { display: none; }
 .cadence-panel-close {
   position: absolute; top: 13px; right: 14px; z-index: 3;
@@ -3971,6 +4191,184 @@ var CADENCE_STYLES = `
   .cadence-review-segments { max-width: 100%; }
   .cadence-review-text { font-size: 14px; }
 }
+
+/* P6: quiet reflection layout, folded filters and compact card actions. */
+.cadence-reflection,
+.cadence-reflection.is-overview { grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 12px; }
+.cadence-reflection > * { grid-column: 1; min-width: 0; }
+.cadence-anchor-workspace { grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 12px; }
+.cadence-anchor-workspace > * { min-width: 0; }
+
+.cadence-reflection-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding-bottom: 12px; border-bottom: 1px solid var(--c-line); }
+.cadence-reflection-tabs { justify-self: auto; flex: none; }
+.cadence-reflection-tabs button { min-width: 64px; padding: 6px 14px; }
+.cadence-reflection-top-actions { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.cadence-reflection-tool-toggle,
+.cadence-reflection-overflow-trigger {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 5px 12px;
+  border: 1px solid #d6d2c8; border-radius: 999px; background: transparent; color: var(--c-muted);
+  font: inherit; font-size: 12px; line-height: 1.4; white-space: nowrap; cursor: pointer;
+}
+.cadence-reflection-tool-toggle:hover,
+.cadence-reflection-overflow-trigger:hover { border-color: #b9c7be; background: rgba(255,254,250,.6); color: var(--c-ink); }
+.cadence-reflection-tool-toggle[aria-expanded="true"],
+.cadence-reflection-overflow-trigger[aria-expanded="true"] { border-color: #aabdb2; background: #edf3ed; color: var(--c-accent-strong); }
+.cadence-reflection-tool-toggle:focus-visible,
+.cadence-reflection-overflow-trigger:focus-visible { outline: 2px solid #7e9b90; outline-offset: 2px; }
+.cadence-reflection-overflow { position: relative; flex: none; }
+.cadence-reflection-overflow-trigger { min-width: 36px; padding: 4px 10px; font-size: 14px; letter-spacing: .04em; }
+
+.cadence-overflow-menu {
+  position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: grid; gap: 2px; min-width: 132px;
+  padding: 4px; border: 1px solid #d6d2c8; border-radius: 10px; background: #fffefa; box-shadow: 0 8px 24px rgba(35,45,38,.14);
+}
+.cadence-overflow-menu button {
+  display: flex; align-items: center; width: 100%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--c-ink); font: inherit; font-size: 12px; text-align: left; white-space: nowrap; cursor: pointer;
+}
+.cadence-overflow-menu button:hover:not(:disabled) { background: #edf3ed; color: var(--c-accent-strong); }
+.cadence-overflow-menu button:disabled { opacity: .5; cursor: not-allowed; }
+.cadence-overflow-menu button:focus-visible { outline: 2px solid #7e9b90; outline-offset: 1px; }
+.cadence-card-menu { position: relative; }
+.cadence-card-menu > summary {
+  display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 28px; border-radius: 8px;
+  color: var(--c-muted); font-size: 15px; letter-spacing: .04em; line-height: 1; cursor: pointer; user-select: none; list-style: none;
+}
+.cadence-card-menu > summary::-webkit-details-marker { display: none; }
+.cadence-card-menu > summary:hover { background: #edf3ed; color: var(--c-accent-strong); }
+.cadence-card-menu > summary:focus-visible { outline: 2px solid #7e9b90; outline-offset: 2px; }
+.cadence-card-menu[open] > summary { background: #edf3ed; color: var(--c-accent-strong); }
+.cadence-card-menu .cadence-overflow-menu { top: calc(100% + 4px); right: 0; }
+.cadence-reflection-card-actions { align-items: center; }
+
+.cadence-reflection-tools-panel,
+.cadence-anchor-filters-panel { display: grid; gap: 12px; min-width: 0; padding: 12px; border: 1px solid var(--c-line); border-radius: 12px; background: rgba(255,254,250,.58); }
+.cadence-reflection-tools-panel .cadence-reflection-search { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.cadence-reflection-tools-panel .cadence-reflection-search + .cadence-reflection-tools-row,
+.cadence-reflection-tools-panel .cadence-reflection-search + .cadence-list-filters { padding-top: 11px; border-top: 1px solid #e8e4da; }
+.cadence-reflection-tools-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
+.cadence-reflection-tools-row .cadence-reflection-filters { flex: 1 1 260px; flex-wrap: nowrap; overflow-x: auto; padding: 2px 2px 3px; scrollbar-width: thin; }
+.cadence-reflection-tools-row .cadence-reflection-filter-chip { flex: 0 0 auto; max-width: 220px; }
+.cadence-reflection-tools-row .cadence-clear-filters { margin-left: auto; }
+.cadence-reflection-view-switch { flex: none; }
+.cadence-reflection-time-filters { padding-bottom: 0; }
+.cadence-reflection-time-filters .cadence-list-filter-label { margin-right: 2px; }
+
+.cadence-anchor-filters-panel .cadence-reflection-filters { flex-wrap: nowrap; overflow-x: auto; padding: 2px 2px 3px; scrollbar-width: thin; }
+.cadence-anchor-filters-panel .cadence-reflection-filter-chip { flex: 0 0 auto; max-width: 220px; }
+.cadence-anchor-filters-panel .cadence-anchor-list-filters { padding: 11px 0 0; border-top: 1px solid #e8e4da; }
+.cadence-anchor-toolbar.cadence-reflection-toolbar { flex-wrap: nowrap; align-items: center; }
+.cadence-anchor-toolbar .cadence-reflection-toolbar-left { flex: 1 1 auto; }
+.cadence-anchor-toolbar .cadence-reflection-write { flex: none; }
+
+.cadence-anchor-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; margin-top: 12px; min-width: 0; }
+.cadence-anchor-meta-row .cadence-anchor-status-select { flex: none; }
+.cadence-anchor-status-select select { font-weight: 600; }
+.cadence-anchor-status-select.is-unverified select { border-color: #dbd5c6; background: #f2efe6; color: #6e6758; }
+.cadence-anchor-status-select.is-verifying select { border-color: #e3d2a7; background: #f8f0da; color: #7a6029; }
+.cadence-anchor-status-select.is-confirmed select { border-color: #b9d0be; background: #e6f0e8; color: #2f5a43; }
+.cadence-anchor-status-select.is-abandoned select { border-color: #d9cfd5; background: #efe9ec; color: #725f69; }
+.cadence-status-badge.is-unverified { border-color: #dbd5c6; background: #f2efe6; color: #6e6758; }
+.cadence-status-badge.is-verifying { border-color: #e3d2a7; background: #f8f0da; color: #7a6029; }
+.cadence-status-badge.is-confirmed { border-color: #b9d0be; background: #e6f0e8; color: #2f5a43; }
+.cadence-status-badge.is-abandoned { border-color: #d9cfd5; background: #efe9ec; color: #725f69; }
+.cadence-anchor-source-inline {
+  display: inline-flex; flex: 1 1 200px; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 3px 8px;
+  border: 1px solid #dfe6df; border-left: 2px solid #aabdb2; border-radius: 0 8px 8px 0; background: #f1f4ed;
+  color: var(--c-muted); font: inherit; font-size: 11px; text-align: left; cursor: pointer;
+}
+.cadence-anchor-source-inline:hover:not(:disabled) { border-color: #aabdb2; background: #eaf1ec; }
+.cadence-anchor-source-inline:focus-visible { outline: 2px solid #7e9b90; outline-offset: 2px; }
+.cadence-anchor-source-inline:disabled { opacity: .6; cursor: not-allowed; }
+.cadence-anchor-source-inline .cadence-anchor-source-text { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--c-ink); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.cadence-anchor-source-inline .cadence-archived-note { flex: none; }
+
+.cadence-reflection-entry-anchors { margin-top: 12px; padding-top: 9px; }
+.cadence-reflection-anchor-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; min-width: 0; }
+.cadence-anchor-summary-label { color: var(--c-muted); font-size: 12px; font-weight: 600; }
+.cadence-anchor-summary-chip { display: inline-flex; align-items: center; min-height: 21px; padding: 1px 7px; border: 1px solid transparent; border-radius: 999px; font-size: 10px; font-weight: 650; line-height: 1.5; white-space: nowrap; }
+.cadence-anchor-summary-chip.is-unverified { border-color: #dbd5c6; background: #f2efe6; color: #6e6758; }
+.cadence-anchor-summary-chip.is-verifying { border-color: #e3d2a7; background: #f8f0da; color: #7a6029; }
+.cadence-anchor-summary-chip.is-confirmed { border-color: #b9d0be; background: #e6f0e8; color: #2f5a43; }
+.cadence-anchor-summary-chip.is-abandoned { border-color: #d9cfd5; background: #efe9ec; color: #725f69; }
+.cadence-reflection-anchor-links { flex: none; }
+
+.cadence-overview-quiet { gap: 18px; }
+.cadence-overview-quiet .cadence-overview-head { justify-content: flex-start; align-items: center; }
+.cadence-overview-quiet .cadence-overview-ranges { gap: 6px; padding: 0; border-radius: 0; background: transparent; }
+.cadence-overview-quiet .cadence-overview-ranges button { min-height: 30px; padding: 4px 10px; border: 1px solid #d6d2c8; border-radius: 999px; background: transparent; color: var(--c-muted); font-size: 12px; font-weight: 600; box-shadow: none; }
+.cadence-overview-quiet .cadence-overview-ranges button:hover { border-color: #b9c7be; background: rgba(255,254,250,.6); color: var(--c-ink); }
+.cadence-overview-quiet .cadence-overview-ranges button.is-active { border-color: #aabdb2; background: #edf3ed; color: var(--c-accent-strong); box-shadow: none; }
+.cadence-overview-quiet .cadence-overview-ranges button:focus-visible { outline: 2px solid #7e9b90; outline-offset: 2px; }
+.cadence-overview-quiet .cadence-overview-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; }
+.cadence-overview-section { min-width: 0; }
+.cadence-overview-section h3 { margin: 0 0 10px; color: var(--c-ink); font-family: Georgia, "Songti SC", serif; font-size: 16px; font-weight: 600; line-height: 1.35; }
+.cadence-overview-quiet .cadence-overview-metrics { gap: 0; }
+.cadence-overview-quiet .cadence-overview-metric { padding: 0 18px 0 0; border: 0; border-radius: 0; background: transparent; }
+.cadence-overview-quiet .cadence-overview-metric + .cadence-overview-metric { padding-left: 18px; border-left: 1px solid #e3dfd4; }
+.cadence-overview-quiet .cadence-overview-metric dd { font-size: 28px; }
+.cadence-overview-quiet .cadence-overview-status-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+.cadence-overview-quiet .cadence-overview-status-list li { min-height: 0; padding: 6px 0; border: 0; border-radius: 0; background: transparent; }
+.cadence-overview-quiet .cadence-overview-status-list li:nth-last-child(-n+2) { border-top: 1px solid #ebe7dd; }
+.cadence-overview-quiet .cadence-overview-status-list strong { font-size: 22px; }
+.cadence-overview-archived { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid #ebe7dd; color: var(--c-muted); font-size: 11px; line-height: 1.6; }
+.cadence-overview-archived span { letter-spacing: .02em; }
+.cadence-overview-archived strong { color: var(--c-muted); font-weight: 500; }
+.cadence-overview-quiet .cadence-overview-period { display: block; padding-top: 16px; border-top: 1px solid var(--c-line); border-radius: 0; background: transparent; }
+.cadence-overview-quiet .cadence-overview-period h3 { margin-bottom: 10px; color: var(--c-ink); font-size: 15px; }
+.cadence-overview-quiet .cadence-overview-period-list { display: flex; flex: none; flex-wrap: wrap; gap: 8px 28px; }
+.cadence-overview-quiet .cadence-overview-period-list dt { font-size: 11px; }
+.cadence-overview-quiet .cadence-overview-period-list dd { font-size: 20px; }
+
+@media (max-width: 760px) {
+  .cadence-overview-quiet .cadence-overview-grid { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .cadence-overview-quiet .cadence-overview-status-list { gap: 6px 18px; }
+  .cadence-overview-quiet .cadence-overview-status-list li:nth-last-child(-n+2) { border-top: 0; }
+}
+@media (max-width: 640px) {
+  .cadence-reflection-overlay { padding: 0; }
+  .cadence-reflection-drawer { width: 100% !important; max-width: none; border-left: 0; border-radius: 0; box-shadow: none; }
+  .cadence-reflection-drawer-editor, .cadence-reflection-drawer-dimensions { width: 100%; }
+  .cadence-reflection-drawer-head { padding: 18px 18px 12px; }
+  .cadence-reflection-drawer-body { padding: 16px 18px 20px; }
+  .cadence-reflection-drawer-foot { padding: 12px 18px; }
+}
+@media (max-width: 560px) {
+  .cadence-reflection-topbar { align-items: center; }
+  .cadence-reflection-tabs button { min-width: 60px; padding: 6px 12px; }
+  .cadence-reflection-top-actions { gap: 6px; }
+  .cadence-reflection-tool-toggle { padding-inline: 10px; }
+  .cadence-reflection-tools-panel, .cadence-anchor-filters-panel { padding: 10px; }
+  .cadence-overview-quiet .cadence-overview-metric { display: block; padding: 0 14px 0 0; }
+  .cadence-overview-quiet .cadence-overview-metric + .cadence-overview-metric { padding-left: 14px; }
+  .cadence-overview-quiet .cadence-overview-metric dd { margin-top: 4px; font-size: 25px; }
+  .cadence-overview-quiet .cadence-overview-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cadence-anchor-meta-row { gap: 6px 8px; }
+  .cadence-anchor-source-inline { flex-basis: 100%; }
+}
+@media (max-width: 520px) {
+  .cadence-reflection,
+  .cadence-reflection.is-overview { grid-template-columns: minmax(0, 1fr); }
+  .cadence-reflection-topbar { flex-wrap: wrap; align-items: center; }
+  .cadence-reflection-tabs { flex: 1 1 100%; width: 100%; }
+  .cadence-reflection-tabs button { flex: 1; min-width: 0; padding: 6px 10px; }
+  .cadence-reflection-top-actions { flex: 1 1 100%; justify-content: flex-end; }
+  .cadence-reflection-top-actions .cadence-reflection-write { width: auto; flex: none; }
+  .cadence-anchor-toolbar.cadence-reflection-toolbar { flex-wrap: wrap; }
+  .cadence-anchor-toolbar .cadence-reflection-toolbar-left { flex: 1 1 auto; }
+  .cadence-anchor-toolbar .cadence-reflection-write { width: auto; flex: none; }
+  .cadence-reflection-entry { padding: 15px 14px 14px; }
+  .cadence-overview-quiet .cadence-overview-metrics { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .cadence-overview-quiet .cadence-overview-metric { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0; }
+  .cadence-overview-quiet .cadence-overview-metric + .cadence-overview-metric { padding: 7px 0 0; border-left: 0; border-top: 1px solid #ebe7dd; }
+  .cadence-overview-quiet .cadence-overview-metric dd { margin-top: 0; font-size: 24px; }
+  .cadence-overview-quiet .cadence-overview-status-list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .cadence-overview-quiet .cadence-overview-status-list li { padding: 7px 0; border-top: 1px solid #ebe7dd; }
+  .cadence-overview-quiet .cadence-overview-status-list li:first-child { border-top: 0; }
+  .cadence-overview-quiet .cadence-overview-ranges { width: 100%; background: transparent; padding: 0; }
+  .cadence-overview-quiet .cadence-overview-ranges button { flex: 0 0 auto; }
+}
+
 `;
 var STYLE_ID = "cadence-ui-styles";
 function injectStyles() {

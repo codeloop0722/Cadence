@@ -149,21 +149,71 @@ async function search(runtime, token, query) {
   return ok(await api(runtime, token, 'GET', `/search?q=${encodeURIComponent(query)}`));
 }
 
-function makeLegacyP3Source(t) {
-  const source = path.join(tempDir(t), 'reflection-p3-source');
-  fs.cpSync(MODULE_SOURCE, source, { recursive: true });
-  const manifestPath = path.join(source, 'manifest.json');
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  manifest.version = '1.2.0';
-  manifest.migrations = manifest.migrations.filter((name) => !name.startsWith('004_'));
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-  fs.rmSync(path.join(source, 'migrations', '004_anchor_unbound.sql'), { force: true });
-  return source;
+function downgradeReflectionToP3(dataDir) {
+  const dbPath = path.join(dataDir, 'modules', 'reflection.db');
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec('PRAGMA foreign_keys = OFF');
+    const anchorTriggers = db.prepare(
+      "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name IN ('anchor_versions_search_insert', 'anchors_search_current', 'anchors_search_delete') ORDER BY name",
+    ).all().map((row) => ({ ...row }));
+    assert.equal(anchorTriggers.length, 3, 'the current schema should expose all three anchor search triggers');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec('ALTER TABLE reflections DROP COLUMN archived_at');
+      db.exec('DROP TRIGGER IF EXISTS anchor_versions_search_insert');
+      db.exec('DROP TRIGGER IF EXISTS anchors_search_current');
+      db.exec('DROP TRIGGER IF EXISTS anchors_search_delete');
+      db.exec([
+        'CREATE TABLE anchors_p3 (',
+        'id TEXT PRIMARY KEY,',
+        'user_id TEXT NOT NULL,',
+        'reflection_id TEXT NOT NULL REFERENCES reflections(id) ON DELETE RESTRICT,',
+        'current_version_no INTEGER NOT NULL DEFAULT 1 CHECK (typeof(current_version_no) = \'integer\' AND current_version_no >= 1),',
+        'created_at TEXT NOT NULL,',
+        'updated_at TEXT NOT NULL,',
+        "status TEXT NOT NULL DEFAULT '未验证' CHECK (status IN ('未验证', '验证中', '已确认', '已放弃')),",
+        'status_changed_at TEXT,',
+        'UNIQUE (id, user_id)',
+        ')',
+      ].join(' '));
+      db.exec([
+        'INSERT INTO anchors_p3 (id, user_id, reflection_id, current_version_no, created_at, updated_at, status, status_changed_at)',
+        'SELECT id, user_id, reflection_id, current_version_no, created_at, updated_at, status, status_changed_at',
+        'FROM anchors',
+      ].join(' '));
+      db.exec('DROP TABLE anchors');
+      db.exec('ALTER TABLE anchors_p3 RENAME TO anchors');
+      db.exec('CREATE INDEX anchors_user_created ON anchors (user_id, created_at DESC)');
+      db.exec('CREATE INDEX anchors_user_reflection ON anchors (user_id, reflection_id)');
+      for (const trigger of anchorTriggers) db.exec(trigger.sql);
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [], 'the simulated P3 database must still be relationally valid');
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  } finally {
+    db.close();
+  }
+
+  const core = new DatabaseSync(path.join(dataDir, 'core.db'));
+  try {
+    core.exec('BEGIN IMMEDIATE');
+    core.prepare("DELETE FROM module_migrations WHERE module_id='reflection' AND version IN (4, 5)").run();
+    core.prepare("UPDATE modules SET state='disabled' WHERE id='reflection'").run();
+    core.exec('COMMIT');
+  } catch (error) {
+    try { core.exec('ROLLBACK'); } catch {}
+    throw error;
+  } finally {
+    core.close();
+  }
 }
 
-test('P3.5 migration + P3 backup: rebuild keeps all anchor history, status times and search; unbound anchors can be searched and rebound', async (t) => {
+test('P3.5 migration + P3 backup: 004/005 upgrades keep all anchor history, status times and search; unbound anchors can be searched and rebound', async (t) => {
   const oldDir = tempDir(t);
-  copyModule(oldDir, makeLegacyP3Source(t));
+  copyModule(oldDir);
   const oldHost = await start(t, oldDir);
   const oldToken = await setup(oldHost, 'P3.5旧备份账号');
   await enableReflection(oldHost, oldToken);
@@ -201,22 +251,36 @@ test('P3.5 migration + P3 backup: rebuild keeps all anchor history, status times
   for (const word of ['枇杷', '松风', '青竹', '银杏', '山茶']) {
     expectedSearch[word] = await search(oldHost, oldToken, word);
   }
+
+  // Recreate the real P3 disk state: the v1.4.0 module is still installed, but
+  // the backup being restored predates 004/005 (and was taken while disabled).
+  await oldHost.close();
+  downgradeReflectionToP3(oldDir);
+
   const oldDb = new DatabaseSync(path.join(oldDir, 'modules', 'reflection.db'), { readOnly: true });
   assert.equal(oldDb.prepare('PRAGMA table_info(anchors)').all().find((row) => row.name === 'reflection_id').notnull, 1);
+  assert.ok(!oldDb.prepare('PRAGMA table_info(anchors)').all().some((row) => row.name === 'archived_at'));
+  assert.ok(!oldDb.prepare('PRAGMA table_info(reflections)').all().some((row) => row.name === 'archived_at'));
   const oldVersionRows = oldDb.prepare('SELECT anchor_id, version_no, user_id, body, created_at FROM anchor_versions ORDER BY anchor_id, version_no').all().map((row) => ({ ...row }));
   assert.equal(oldVersionRows.length, 5);
   oldDb.close();
   const oldCore = new DatabaseSync(path.join(oldDir, 'core.db'), { readOnly: true });
   assert.deepEqual(oldCore.prepare("SELECT version FROM module_migrations WHERE module_id='reflection' ORDER BY version").all().map((row) => row.version), [1, 2, 3]);
+  assert.equal(oldCore.prepare("SELECT state FROM modules WHERE id='reflection'").get().state, 'disabled');
   oldCore.close();
 
-  const backup = ok(await request(oldHost, '/api/v1/backups', { method: 'POST', token: oldToken }), 201).backup;
-  const downloaded = await request(oldHost, `/api/v1/backups/${backup.filename}/download`, { token: oldToken });
+  const snapshotHost = await start(t, oldDir);
+  const snapshotToken = await login(snapshotHost, 'P3.5旧备份账号');
+  const backup = ok(await request(snapshotHost, '/api/v1/backups', { method: 'POST', token: snapshotToken }), 201).backup;
+  const downloaded = await request(snapshotHost, `/api/v1/backups/${backup.filename}/download`, { token: snapshotToken });
   assert.equal(downloaded.status, 200, downloaded.text);
   await delay();
-  // Later writes must not leak into the restored snapshot.
-  await editAnchor(oldHost, oldToken, anchorPlain.id, '快照之后才写的版本，不应恢复。');
-  await oldHost.close();
+  // Enabling after the snapshot applies 004/005 again. These later writes must
+  // not leak into the restored snapshot.
+  await enableReflection(snapshotHost, snapshotToken);
+  await delay();
+  await editAnchor(snapshotHost, snapshotToken, anchorPlain.id, '快照之后才写的版本，不应恢复。');
+  await snapshotHost.close();
 
   const targetDir = tempDir(t);
   copyModule(targetDir);
@@ -225,6 +289,7 @@ test('P3.5 migration + P3 backup: rebuild keeps all anchor history, status times
   ok(await request(target, '/api/v1/restore', { method: 'POST', token: temporaryToken, raw: downloaded.bytes }));
   assert.equal((await request(target, '/api/v1/auth/me', { token: temporaryToken })).status, 401);
   const token = await login(target, 'P3.5旧备份账号');
+  await enableReflection(target, token);
 
   assert.deepEqual(await listReflections(target, token), expectedReflections);
   assert.deepEqual(ok(await api(target, token, 'GET', '/dimensions')).dimensions, expectedDimensions);
@@ -244,6 +309,7 @@ test('P3.5 migration + P3 backup: rebuild keeps all anchor history, status times
       { version: 2, filename: '002_anchors.sql' },
       { version: 3, filename: '003_anchor_status_search.sql' },
       { version: 4, filename: '004_anchor_unbound.sql' },
+      { version: 5, filename: '005_archive.sql' },
     ],
   );
   coreAfter.close();
@@ -256,6 +322,8 @@ test('P3.5 migration + P3 backup: rebuild keeps all anchor history, status times
   assert.equal(columns.find((row) => row.name === 'reflection_id').notnull, 0);
   assert.equal(columns.find((row) => row.name === 'status').notnull, 1);
   assert.ok(columns.some((row) => row.name === 'status_changed_at'));
+  assert.ok(columns.some((row) => row.name === 'archived_at'));
+  assert.ok(upgraded.prepare('PRAGMA table_info(reflections)').all().some((row) => row.name === 'archived_at'));
   const foreignKeys = upgraded.prepare('PRAGMA foreign_key_list(anchors)').all();
   assert.ok(foreignKeys.some((row) => row.from === 'reflection_id' && row.table === 'reflections' && row.on_delete === 'RESTRICT'));
   assert.deepEqual(
@@ -352,6 +420,7 @@ test('P3.5 migration + P3 backup: rebuild keeps all anchor history, status times
       versionNo: 4,
       status: '已放弃',
       statusChangedAt: afterStatus.statusChangedAt,
+      sourceArchived: false,
     }],
   });
   ok(await api(target, token, 'DELETE', `/anchors/${anchorA.id}`));

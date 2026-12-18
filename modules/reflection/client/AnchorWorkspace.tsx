@@ -115,6 +115,7 @@ export function AnchorWorkspace({
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [statusBusyId, setStatusBusyId] = React.useState<string | null>(null);
   const [locatedAnchorId, setLocatedAnchorId] = React.useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = React.useState(false);
 
   const [editor, setEditor] = React.useState<AnchorEditorSession | null>(null);
   const [body, setBody] = React.useState('');
@@ -599,6 +600,10 @@ export function AnchorWorkspace({
       ? scopedAnchors.filter((anchor) => anchor.reflectionId === null)
       : scopedAnchors.filter((anchor) => anchor.reflectionId === originFilter);
   const filtersActive = originFilter !== 'all' || range !== 'all' || statusFilter !== 'all';
+  const filterCount = (originFilter !== 'all' ? 1 : 0)
+    + (range !== 'all' ? 1 : 0)
+    + (statusFilter !== 'all' ? 1 : 0)
+    + (archiveView === 'archived' ? 1 : 0);
   const bindingChanged = editor !== null && editor.reflectionId !== editor.initialReflectionId;
 
   let rebindNote = '';
@@ -656,6 +661,29 @@ export function AnchorWorkspace({
 
         <div className="cadence-reflection-toolbar cadence-anchor-toolbar" role="group" aria-label="锚点工具栏">
           <div className="cadence-reflection-toolbar-left">
+            <button
+              type="button"
+              className="cadence-reflection-tool-toggle"
+              aria-expanded={filtersOpen}
+              aria-controls="cadence-anchor-filters"
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              筛选{filterCount > 0 ? ` · ${filterCount}` : ''}
+            </button>
+          </div>
+          <button
+            ref={writeButtonRef}
+            type="button"
+            className="cadence-button cadence-button-primary cadence-reflection-write"
+            onClick={openCreate}
+            disabled={listLoading}
+          >
+            写一个锚点
+          </button>
+        </div>
+
+        {filtersOpen && (
+          <div id="cadence-anchor-filters" className="cadence-anchor-filters-panel">
             <div className="cadence-reflection-filters" role="group" aria-label="按来源筛选锚点">
               <button
                 type="button"
@@ -704,18 +732,6 @@ export function AnchorWorkspace({
                 </button>
               )}
             </div>
-          </div>
-          <button
-            ref={writeButtonRef}
-            type="button"
-            className="cadence-button cadence-button-primary cadence-reflection-write"
-            onClick={openCreate}
-            disabled={listLoading}
-          >
-            写一个锚点
-          </button>
-        </div>
-
         <div className="cadence-list-filters cadence-anchor-list-filters">
           <div className="cadence-segmented cadence-list-view" role="group" aria-label="查看当前或已归档的锚点">
             <button
@@ -791,8 +807,10 @@ export function AnchorWorkspace({
             </button>
           )}
         </div>
+          </div>
+        )}
         {archiveView === 'archived' && (
-          <p className="cadence-archive-view-note" role="note">已归档的锚点仍保留原文、版本、状态和来源，但不参与日常搜索和活跃数字。</p>
+          <p className="cadence-archive-view-note" role="note">已归档的锚点仍保留原文与历史，可随时恢复。</p>
         )}
 
         <section className="cadence-reflection-timeline" aria-label="锚点列表" aria-busy={listLoading}>
@@ -812,9 +830,8 @@ export function AnchorWorkspace({
                   >
                     <h3 id={`cadence-anchor-${anchor.id}`} className="cadence-visually-hidden">锚点正文</h3>
                     <p className="cadence-reflection-body">{anchor.body}</p>
-                    <div className="cadence-anchor-control-row">
-                      <span className={`cadence-status-badge ${anchorStatusClass(anchor.status)}`}>{anchor.status}</span>
-                      <label className="cadence-anchor-status-select">
+                    <div className="cadence-anchor-meta-row">
+                      <label className={`cadence-anchor-status-select ${anchorStatusClass(anchor.status)}`}>
                         <span className="cadence-visually-hidden">状态</span>
                         <select
                           value={anchor.status}
@@ -827,20 +844,17 @@ export function AnchorWorkspace({
                         </select>
                       </label>
                       <span className="cadence-anchor-version">第 {anchor.versionNo} 版</span>
-                    </div>
-                    <div className="cadence-anchor-source-row">
                       {anchor.reflectionId !== null && anchor.reflection ? (
                         <button
                           type="button"
-                          className="cadence-anchor-source-link"
+                          className="cadence-anchor-source-inline"
                           onClick={() => onViewReflection(anchor.reflectionId!, Boolean(anchor.reflection!.archivedAt))}
                           disabled={listLoading || deletingId !== null}
                           aria-label={`查看来源反思并定位锚点：${excerpt(anchor.reflection.body, 36)}`}
+                          title="查看来源反思并定位锚点"
                         >
-                          <span className="cadence-anchor-source-label">来源反思</span>
                           <span className="cadence-anchor-source-text">{excerpt(anchor.reflection.body, 56)}</span>
                           {anchor.reflection.archivedAt && <span className="cadence-archived-note">来源反思已归档</span>}
-                          <span className="cadence-anchor-source-locate" aria-hidden="true">定位 →</span>
                         </button>
                       ) : (
                         <span className="cadence-anchor-unbound">未关联反思</span>
@@ -863,26 +877,33 @@ export function AnchorWorkspace({
                             {archiveBusyId === anchor.id ? '正在恢复…' : '恢复到当前列表'}
                           </button>
                         ) : (
-                          <>
-                            <button
-                              type="button"
-                              className="cadence-button cadence-button-quiet cadence-button-compact"
-                              onClick={() => void changeAnchorArchive(anchor, true)}
-                              disabled={listLoading || archiveBusyId !== null}
-                              aria-label={`归档这个锚点：${excerpt(anchor.body, 28)}`}
-                            >
-                              {archiveBusyId === anchor.id ? '正在归档…' : '归档'}
-                            </button>
-                            <button
-                              type="button"
-                              className="cadence-button cadence-button-secondary cadence-button-compact cadence-anchor-edit"
-                              onClick={() => openEdit(anchor)}
-                              disabled={listLoading || deletingId !== null}
-                              aria-label={`编辑锚点：${excerpt(anchor.body, 28)}`}
-                            >
-                              编辑
-                            </button>
-                          </>
+                          <details className="cadence-card-menu">
+                            <summary aria-label={`更多操作：${excerpt(anchor.body, 28)}`}>···</summary>
+                            <div className="cadence-overflow-menu" role="menu">
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={(event) => {
+                                  event.currentTarget.closest('details')?.removeAttribute('open');
+                                  openEdit(anchor);
+                                }}
+                                disabled={listLoading || deletingId !== null}
+                              >
+                                编辑锚点
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={(event) => {
+                                  event.currentTarget.closest('details')?.removeAttribute('open');
+                                  void changeAnchorArchive(anchor, true);
+                                }}
+                                disabled={listLoading || archiveBusyId !== null}
+                              >
+                                {archiveBusyId === anchor.id ? '正在归档…' : '归档锚点'}
+                              </button>
+                            </div>
+                          </details>
                         )}
                       </div>
                     </footer>
@@ -896,7 +917,7 @@ export function AnchorWorkspace({
                 {archiveView === 'archived'
                   ? '还没有已归档的锚点。暂时放下的锚点会出现在这里，随时可以恢复。'
                   : filtersActive
-                    ? '当前筛选下没有锚点。可以清除筛选，或写一个。'
+                    ? '当前筛选下没有锚点。打开筛选清除条件，或写一个。'
                     : '还没有锚点。可以写一个：绑定到哪条反思由你决定，也可以先不绑定。'}
               </p>
             </div>

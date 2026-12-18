@@ -564,10 +564,17 @@ export class ModuleManager {
           `无法读取迁移 ${file.filename}：${messageOf(error)}`,
         );
       }
-      file.checksum = crypto.createHash('sha256').update(sqlBytes).digest('hex');
+      // Accept either LF or CRLF digests for existing migration records: a
+      // backup created on another machine may record LF while a Windows
+      // checkout has CRLF (older local databases may record the CRLF digest).
+      // New records always use the canonical LF digest so backups stay portable.
+      const sqlText = sqlBytes.toString('utf8').replace(/\r\n?/g, '\n');
+      file.checksum = crypto.createHash('sha256').update(sqlText, 'utf8').digest('hex');
+      const crlfChecksum = crypto.createHash('sha256').update(sqlText.replace(/\n/g, '\r\n'), 'utf8').digest('hex');
       const record = recordByVersion.get(file.version);
       if (record) {
-        if (record.filename !== file.filename || record.checksum !== file.checksum) {
+        const checksumMatches = record.checksum === file.checksum || record.checksum === crlfChecksum;
+        if (record.filename !== file.filename || !checksumMatches) {
           throw new AppError(
             409,
             'MIGRATION_HISTORY_MISMATCH',
@@ -575,7 +582,7 @@ export class ModuleManager {
           );
         }
       } else {
-        pending.push({ ...file, sql: sqlBytes.toString('utf8') });
+        pending.push({ ...file, sql: sqlText });
       }
     }
 

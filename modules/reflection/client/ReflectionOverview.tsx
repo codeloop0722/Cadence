@@ -79,12 +79,9 @@ export function ReflectionOverview({ apiBase, token }: ReflectionOverviewProps) 
   const visible = data && data.range === range ? data : null;
 
   return (
-    <section className="cadence-overview" aria-labelledby="cadence-overview-title" aria-busy={loading}>
+    <section className="cadence-overview cadence-overview-quiet" aria-labelledby="cadence-overview-title" aria-busy={loading}>
       <header className="cadence-overview-head">
-        <div>
-          <h2 id="cadence-overview-title">概览</h2>
-          <p className="cadence-overview-sub">按时间看看写下的记录和锚点当前的状态。</p>
-        </div>
+        <h2 id="cadence-overview-title" className="cadence-visually-hidden">概览</h2>
         <div className="cadence-overview-ranges" role="group" aria-label="时间范围">
           {RANGE_OPTIONS.map((option) => (
             <button
@@ -121,7 +118,7 @@ export function ReflectionOverview({ apiBase, token }: ReflectionOverviewProps) 
       {visible && (
         <>
           <div className="cadence-overview-grid">
-            <section className="cadence-overview-card" aria-labelledby="cadence-overview-records-title">
+            <section className="cadence-overview-section cadence-overview-records" aria-labelledby="cadence-overview-records-title">
               <h3 id="cadence-overview-records-title">记录与关联</h3>
               <dl className="cadence-overview-metrics">
                 <div className="cadence-overview-metric">
@@ -144,11 +141,8 @@ export function ReflectionOverview({ apiBase, token }: ReflectionOverviewProps) 
               </p>
             </section>
 
-            <section className="cadence-overview-card" aria-labelledby="cadence-overview-status-title">
-              <div className="cadence-overview-card-head">
-                <h3 id="cadence-overview-status-title">锚点当前状态</h3>
-                <span>这 {visible.current.anchors} 条活跃锚点</span>
-              </div>
+            <section className="cadence-overview-section cadence-overview-status" aria-labelledby="cadence-overview-status-title">
+              <h3 id="cadence-overview-status-title">锚点当前状态</h3>
               <ul className="cadence-overview-status-list">
                 {ANCHOR_STATUSES.map((status) => (
                   <li key={status}>
@@ -160,7 +154,7 @@ export function ReflectionOverview({ apiBase, token }: ReflectionOverviewProps) 
             </section>
           </div>
 
-          <section className="cadence-overview-card cadence-overview-period" aria-labelledby="cadence-overview-period-title">
+          <section className="cadence-overview-section cadence-overview-period" aria-labelledby="cadence-overview-period-title">
             <h3 id="cadence-overview-period-title">周期小结 · {RANGE_NAMES[visible.range]}</h3>
             <dl className="cadence-overview-period-list">
               <div>
@@ -177,14 +171,6 @@ export function ReflectionOverview({ apiBase, token }: ReflectionOverviewProps) 
               </div>
             </dl>
           </section>
-
-          <details className="cadence-overview-explainer">
-            <summary>如何统计</summary>
-            <p>
-              活跃数字不含已归档记录，并可按写下时间查看范围；新增按创建时间，最近修改过状态按最近一次手动修改时间。
-              这里只统计当前保存的记录，不代表完整历史趋势。
-            </p>
-          </details>
         </>
       )}
     </section>

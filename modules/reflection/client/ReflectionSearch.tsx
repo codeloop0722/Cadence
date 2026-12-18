@@ -28,6 +28,8 @@ interface ReflectionSearchProps {
   token: string | null;
   onOpenReflection: (reflectionId: string) => void;
   onOpenAnchor: (anchorId: string) => void;
+  embedded?: boolean;
+  onNavigate?: () => void;
 }
 
 function messageOf(error: unknown): string {
@@ -67,7 +69,14 @@ function markedSnippet(snippet: string, query: string): React.ReactNode {
  * Compact shell search. It displays only excerpts returned by the module API;
  * opening a result hands the exact id to the existing list/drawer for location.
  */
-export function ReflectionSearch({ apiBase, token, onOpenReflection, onOpenAnchor }: ReflectionSearchProps) {
+export function ReflectionSearch({
+  apiBase,
+  token,
+  onOpenReflection,
+  onOpenAnchor,
+  embedded = false,
+  onNavigate,
+}: ReflectionSearchProps) {
   const [input, setInput] = React.useState('');
   const [response, setResponse] = React.useState<ReflectionSearchResponse | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -79,13 +88,14 @@ export function ReflectionSearch({ apiBase, token, onOpenReflection, onOpenAncho
   const inputRef = React.useRef<HTMLInputElement>(null);
   const tokenRef = token;
   const trimmed = input.trim();
+  const visible = embedded || expanded;
 
   React.useEffect(() => () => { requestRef.current += 1; }, []);
   React.useEffect(() => {
     if (expanded) inputRef.current?.focus();
   }, [expanded]);
   React.useEffect(() => {
-    if (!expanded) return undefined;
+    if (!expanded || embedded) return undefined;
     function onPointerDown(event: PointerEvent) {
       const target = event.target instanceof Node ? event.target : null;
       if (target && (toggleRef.current?.contains(target) || panelRef.current?.contains(target))) return;
@@ -112,7 +122,7 @@ export function ReflectionSearch({ apiBase, token, onOpenReflection, onOpenAncho
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [expanded]);
+  }, [embedded, expanded]);
 
   async function runSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -157,26 +167,29 @@ export function ReflectionSearch({ apiBase, token, onOpenReflection, onOpenAncho
   function openResult(result: ReflectionSearchResult) {
     clearSearch();
     setExpanded(false);
+    onNavigate?.();
     if (result.kind === 'anchor') onOpenAnchor(result.id);
     else onOpenReflection(result.kind === 'reflection' ? result.id : result.reflectionId ?? '');
   }
 
   return (
     <>
-      <button
-        ref={toggleRef}
-        type="button"
-        className={`cadence-reflection-search-toggle${expanded ? ' is-active' : ''}`}
-        aria-expanded={expanded}
-        aria-controls="cadence-reflection-search-panel"
-        onClick={() => {
-          if (expanded) clearSearch();
-          setExpanded(!expanded);
-        }}
-      >
-        {expanded ? '收起搜索' : '搜索'}
-      </button>
-      {expanded && (
+      {!embedded && (
+        <button
+          ref={toggleRef}
+          type="button"
+          className={`cadence-reflection-search-toggle${expanded ? ' is-active' : ''}`}
+          aria-expanded={expanded}
+          aria-controls="cadence-reflection-search-panel"
+          onClick={() => {
+            if (expanded) clearSearch();
+            setExpanded(!expanded);
+          }}
+        >
+          {expanded ? '收起搜索' : '搜索'}
+        </button>
+      )}
+      {visible && (
         <section
           ref={panelRef}
           id="cadence-reflection-search-panel"

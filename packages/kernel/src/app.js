@@ -5,17 +5,17 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import fastifyCors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
-import { listCoreMigrationVersions, openCoreDatabase } from './database.js?runtime=0.3.4';
-import { AuthService } from './auth.js';
+import { listCoreMigrationVersions, openCoreDatabase } from './database.js?runtime=0.3.6';
+import { AuthService } from './auth.js?runtime=0.3.6';
 import { AppError, errorBody } from './errors.js';
-import { ModuleManager } from './modules.js?runtime=0.3.4';
+import { ModuleManager } from './modules.js?runtime=0.3.6';
 import {
   DEFAULT_BACKUP_INTERVAL_MS,
   DEFAULT_BACKUP_RETENTION,
   DEFAULT_MAX_ARCHIVE_BYTES,
   DEFAULT_MAX_UNCOMPRESSED_BYTES,
   MaintenanceService,
-} from './backup.js';
+} from './backup.js?runtime=0.3.6';
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const defaultWebRoot = path.resolve(packageDir, '../web-client/dist/web');
@@ -230,7 +230,13 @@ export async function createCadenceApp(options = {}) {
       callback(null, runtime.isOriginAllowed(origin));
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Cadence-Setup-Reveal'],
+    allowedHeaders: [
+      'Authorization',
+      'Content-Type',
+      'X-Cadence-Setup-Reveal',
+      'X-Cadence-Setup-Restore',
+      'X-Cadence-Setup-Credential',
+    ],
     maxAge: 600,
   });
 
@@ -252,7 +258,9 @@ export async function createCadenceApp(options = {}) {
     const pathname = (request.raw.url ?? '').split('?')[0];
     const isMaintenanceRoute =
       request.method === 'POST' &&
-      (pathname === '/api/v1/backups' || pathname === '/api/v1/restore');
+      (pathname === '/api/v1/backups' ||
+        pathname === '/api/v1/restore' ||
+        pathname === '/local/restore');
     if (isMaintenanceRoute) return;
     const isGuarded =
       pathname.startsWith('/api/') ||
@@ -337,6 +345,37 @@ export async function createCadenceApp(options = {}) {
       throw new AppError(403, 'REVEAL_NOT_CONFIRMED', '需要明确确认后才能查看首次设置凭据。');
     }
     return auth.revealCredential();
+  });
+
+  let firstRunRestorePending = false;
+  app.post('/local/restore', { bodyLimit: maintenance.maxArchiveBytes }, async (request, reply) => {
+    if (!auth.isSetupRequired()) {
+      throw new AppError(409, 'SETUP_ALREADY_COMPLETED', '这台电脑已有账号，请登录后在备份与恢复中操作。');
+    }
+    if (!runtime.isOriginAllowed(request.headers.origin)) {
+      throw new AppError(403, 'UNTRUSTED_ORIGIN', '只能在已允许的 Cadence 界面中从备份恢复。');
+    }
+    if (request.headers['x-cadence-setup-restore'] !== '1') {
+      throw new AppError(403, 'RESTORE_NOT_CONFIRMED', '需要明确确认后才能从备份恢复。');
+    }
+    if (firstRunRestorePending) {
+      throw new AppError(409, 'RESTORE_IN_PROGRESS', '已有恢复操作正在进行，请稍候。');
+    }
+    auth.authorizeFirstRunRestore({
+      credential: request.headers['x-cadence-setup-credential'],
+      ip: request.ip,
+    });
+    if (!Buffer.isBuffer(request.body)) {
+      throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', '恢复备份时请上传 application/zip 原始数据。');
+    }
+    // The credential is checked synchronously above; block a second entrant
+    // before the first one consumes it and reopens the database stack.
+    firstRunRestorePending = true;
+    try {
+      return reply.code(200).send(await maintenance.restoreArchive(request.body));
+    } finally {
+      firstRunRestorePending = false;
+    }
   });
 
   app.post('/setup', async (request, reply) => {

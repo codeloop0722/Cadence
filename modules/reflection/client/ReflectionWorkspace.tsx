@@ -148,6 +148,8 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
   const noticeTimerRef = React.useRef<number | null>(null);
   const [archiveBusyId, setArchiveBusyId] = React.useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = React.useState(false);
+  const [toolsOpen, setToolsOpen] = React.useState(false);
+  const [overflowOpen, setOverflowOpen] = React.useState(false);
 
   const [editor, setEditor] = React.useState<EditorSession | null>(null);
   const [body, setBody] = React.useState('');
@@ -188,6 +190,7 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
   const overlayWasOpenRef = React.useRef(false);
   const focusAnchorNonceRef = React.useRef(0);
   const reflectionCardRefs = React.useRef(new Map<string, HTMLElement>());
+  const overflowRef = React.useRef<HTMLDivElement>(null);
   const overlayOpen = editor !== null || dimensionsOpen || reviewOpen;
   const dirty = editor !== null && (
     body !== editor.initialBody
@@ -203,6 +206,24 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
   React.useEffect(() => () => {
     if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
   }, []);
+
+  React.useEffect(() => {
+    if (!overflowOpen) return undefined;
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target instanceof Node ? event.target : null;
+      if (target && overflowRef.current?.contains(target)) return;
+      setOverflowOpen(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOverflowOpen(false);
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [overflowOpen]);
 
   // Routine feedback is brief and can carry one recovery action. Errors keep
   // their own persistent alerts and never disappear on a timer.
@@ -663,6 +684,7 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
   function openReview() {
     rememberFocusTarget();
     setNotice('');
+    setOverflowOpen(false);
     setReviewOpen(true);
   }
 
@@ -678,6 +700,7 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
     setRenamingName('');
     setConfirmingDimensionId(null);
     setDimensionError('');
+    setOverflowOpen(false);
     setDimensionsOpen(true);
   }
 
@@ -796,6 +819,9 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
 
   const filteredDimension = dimensions.find((dimension) => dimension.id === filterId);
   const visibleReflections = reflections.filter((entry) => withinReviewRange(entry.createdAt, range));
+  const reflectionFilterCount = (filterId !== '' ? 1 : 0)
+    + (range !== 'all' ? 1 : 0)
+    + (archiveView === 'archived' ? 1 : 0);
   const characterCount = [...body].length;
   const previewNewNames = splitNewNames(newNames).filter((name, index, list) => (
     list.findIndex((item) => item.toLocaleLowerCase() === name.toLocaleLowerCase()) === index
@@ -830,6 +856,8 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
     setFocusAnchor(null);
     setPendingReflectionId(null);
     setLocatedReflectionId(null);
+    setToolsOpen(false);
+    setOverflowOpen(false);
     setSection(next);
     if (next === 'reflections') void refreshData(filterId, archiveView);
   }
@@ -873,54 +901,183 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
         aria-hidden={overlayOpen || undefined}
         inert={overlayOpen ? true : undefined}
       >
-        <nav className="cadence-reflection-tabs" role="tablist" aria-label="反思、锚点与概览">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'reflections'}
-            className={section === 'reflections' ? 'is-active' : ''}
-            onClick={() => switchSection('reflections')}
-          >
-            反思
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'anchors'}
-            className={section === 'anchors' ? 'is-active' : ''}
-            onClick={() => switchSection('anchors')}
-          >
-            锚点
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'overview'}
-            className={section === 'overview' ? 'is-active' : ''}
-            onClick={() => switchSection('overview')}
-          >
-            概览
-          </button>
-        </nav>
-        <div className="cadence-reflection-top-actions">
-          <button
-            type="button"
-            className="cadence-reflection-review-trigger"
-            onClick={openReview}
-            aria-haspopup="dialog"
-          >
-            回顾
-          </button>
-          {section !== 'overview' && (
+        <header className="cadence-reflection-topbar">
+          <nav className="cadence-reflection-tabs" role="tablist" aria-label="反思、锚点与概览">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === 'reflections'}
+              className={section === 'reflections' ? 'is-active' : ''}
+              onClick={() => switchSection('reflections')}
+            >
+              反思
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === 'anchors'}
+              className={section === 'anchors' ? 'is-active' : ''}
+              onClick={() => switchSection('anchors')}
+            >
+              锚点
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === 'overview'}
+              className={section === 'overview' ? 'is-active' : ''}
+              onClick={() => switchSection('overview')}
+            >
+              概览
+            </button>
+          </nav>
+          <div className="cadence-reflection-top-actions">
+            {section === 'reflections' && archiveView === 'active' && (
+              <button
+                ref={writeButtonRef}
+                type="button"
+                className="cadence-button cadence-button-primary cadence-reflection-write"
+                onClick={openCreate}
+                disabled={listLoading}
+              >
+                写一条反思
+              </button>
+            )}
+            {section !== 'overview' && (
+              <button
+                type="button"
+                className="cadence-reflection-tool-toggle"
+                aria-expanded={toolsOpen}
+                aria-controls="cadence-reflection-tools"
+                onClick={() => setToolsOpen((open) => !open)}
+              >
+                {section === 'reflections' ? `筛选${reflectionFilterCount > 0 ? ` · ${reflectionFilterCount}` : ''}` : '搜索'}
+              </button>
+            )}
+            <div className="cadence-reflection-overflow" ref={overflowRef}>
+              <button
+                type="button"
+                className="cadence-reflection-overflow-trigger"
+                aria-label="更多操作"
+                aria-haspopup="menu"
+                aria-expanded={overflowOpen}
+                onClick={() => setOverflowOpen((open) => !open)}
+              >
+                ···
+              </button>
+              {overflowOpen && (
+                <div className="cadence-overflow-menu" role="menu" aria-label="更多操作">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setOverflowOpen(false); openReview(); }}
+                  >
+                    回顾
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setOverflowOpen(false); openDimensions(); }}
+                  >
+                    管理维度
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {section !== 'overview' && toolsOpen && (
+          <div id="cadence-reflection-tools" className="cadence-reflection-tools-panel">
             <ReflectionSearch
               key={section}
               apiBase={apiBase}
               token={tokenRef}
+              embedded
+              onNavigate={() => setToolsOpen(false)}
               onOpenReflection={showReflectionTarget}
               onOpenAnchor={showAnchorFromSearch}
             />
-          )}
-        </div>
+            {section === 'reflections' && (
+              <>
+                <div className="cadence-reflection-tools-row">
+                  <div className="cadence-segmented cadence-list-view cadence-reflection-view-switch" role="group" aria-label="查看当前或已归档的反思">
+                    <button
+                      type="button"
+                      className={archiveView === 'active' ? 'is-active' : ''}
+                      aria-pressed={archiveView === 'active'}
+                      onClick={() => void switchArchiveView('active')}
+                      disabled={listLoading}
+                    >
+                      当前
+                    </button>
+                    <button
+                      type="button"
+                      className={archiveView === 'archived' ? 'is-active' : ''}
+                      aria-pressed={archiveView === 'archived'}
+                      onClick={() => void switchArchiveView('archived')}
+                      disabled={listLoading}
+                    >
+                      已归档
+                    </button>
+                  </div>
+                  <div className="cadence-reflection-filters" role="group" aria-label="按维度筛选">
+                    <button
+                      type="button"
+                      className={`cadence-reflection-filter-chip${filterId === '' ? ' is-active' : ''}`}
+                      aria-pressed={filterId === ''}
+                      onClick={() => { if (filterId !== '') void chooseFilter(''); }}
+                      disabled={listLoading}
+                    >
+                      全部
+                    </button>
+                    {dimensions.map((dimension) => (
+                      <button
+                        key={dimension.id}
+                        type="button"
+                        className={`cadence-reflection-filter-chip${filterId === dimension.id ? ' is-active' : ''}`}
+                        aria-pressed={filterId === dimension.id}
+                        onClick={() => { if (filterId !== dimension.id) void chooseFilter(dimension.id); }}
+                        disabled={listLoading}
+                      >
+                        <span className="cadence-reflection-chip-name">{dimension.name}</span>
+                        <span className="cadence-reflection-chip-count">{dimension.reflectionCount}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {(filterId !== '' || range !== 'all') && (
+                    <button
+                      type="button"
+                      className="cadence-button cadence-button-quiet cadence-button-compact cadence-clear-filters"
+                      onClick={() => {
+                        if (filterId !== '') void chooseFilter('');
+                        setRange('all');
+                      }}
+                    >
+                      清除筛选
+                    </button>
+                  )}
+                </div>
+                <div className="cadence-list-filters cadence-reflection-time-filters" role="group" aria-label="按写下时间筛选">
+                  <span className="cadence-list-filter-label">写下时间</span>
+                  <div className="cadence-segmented cadence-list-range">
+                    {REVIEW_RANGES.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        className={range === option.value ? 'is-active' : ''}
+                        aria-pressed={range === option.value}
+                        onClick={() => setRange(option.value)}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
         {section === 'overview' ? (
           <ReflectionOverview apiBase={apiBase} token={tokenRef} />
         ) : section === 'anchors' ? (
@@ -966,91 +1123,8 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
               </div>
             )}
 
-            <div className="cadence-reflection-toolbar" role="group" aria-label="反思工具栏">
-              <div className="cadence-reflection-toolbar-left">
-                <div className="cadence-segmented cadence-list-view cadence-reflection-view-switch" role="group" aria-label="查看当前或已归档的反思">
-                  <button
-                    type="button"
-                    className={archiveView === 'active' ? 'is-active' : ''}
-                    aria-pressed={archiveView === 'active'}
-                    onClick={() => void switchArchiveView('active')}
-                    disabled={listLoading}
-                  >
-                    当前
-                  </button>
-                  <button
-                    type="button"
-                    className={archiveView === 'archived' ? 'is-active' : ''}
-                    aria-pressed={archiveView === 'archived'}
-                    onClick={() => void switchArchiveView('archived')}
-                    disabled={listLoading}
-                  >
-                    已归档
-                  </button>
-                </div>
-                <div className="cadence-reflection-filters" role="group" aria-label="按维度筛选">
-                  <button
-                    type="button"
-                    className={`cadence-reflection-filter-chip${filterId === '' ? ' is-active' : ''}`}
-                    aria-pressed={filterId === ''}
-                    onClick={() => { if (filterId !== '') void chooseFilter(''); }}
-                    disabled={listLoading}
-                  >
-                    全部
-                  </button>
-                  {dimensions.map((dimension) => (
-                    <button
-                      key={dimension.id}
-                      type="button"
-                      className={`cadence-reflection-filter-chip${filterId === dimension.id ? ' is-active' : ''}`}
-                      aria-pressed={filterId === dimension.id}
-                      onClick={() => { if (filterId !== dimension.id) void chooseFilter(dimension.id); }}
-                      disabled={listLoading}
-                    >
-                      <span className="cadence-reflection-chip-name">{dimension.name}</span>
-                      <span className="cadence-reflection-chip-count">{dimension.reflectionCount}</span>
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="cadence-button cadence-button-quiet cadence-button-compact cadence-reflection-manage"
-                  onClick={openDimensions}
-                  disabled={listLoading}
-                >
-                  管理维度
-                </button>
-              </div>
-              {archiveView === 'active' && (
-                <button
-                  ref={writeButtonRef}
-                  type="button"
-                  className="cadence-button cadence-button-primary cadence-reflection-write"
-                  onClick={openCreate}
-                  disabled={listLoading}
-                >
-                  写一条反思
-                </button>
-              )}
-            </div>
-            <div className="cadence-list-filters" role="group" aria-label="按写下时间筛选">
-              <span className="cadence-list-filter-label">写下时间</span>
-              <div className="cadence-segmented cadence-list-range">
-                {REVIEW_RANGES.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    className={range === option.value ? 'is-active' : ''}
-                    aria-pressed={range === option.value}
-                    onClick={() => setRange(option.value)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </div>
             {archiveView === 'archived' && (
-              <p className="cadence-archive-view-note" role="note">这里收藏着暂时放下的反思。它们不会出现在日常列表、搜索和活跃数字里，随时可以恢复。</p>
+              <p className="cadence-archive-view-note" role="note">这里收藏着暂时放下的反思，可随时恢复。</p>
             )}
 
             <section className="cadence-reflection-timeline" aria-label="反思列表" aria-busy={listLoading}>
@@ -1078,7 +1152,22 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
                           </div>
                         )}
                         <div className="cadence-reflection-entry-anchors">
-                          <span className="cadence-reflection-anchor-summary">{anchorSummary(entry)}</span>
+                          <div className="cadence-reflection-anchor-summary" aria-label={anchorSummary(entry)}>
+                            {entry.anchorCount > 0 ? (
+                              <>
+                                <span className="cadence-anchor-summary-label">锚点 {entry.anchorCount}</span>
+                                {ANCHOR_STATUSES
+                                  .filter((status) => (entry.anchorStatusCounts?.[status] ?? 0) > 0)
+                                  .map((status) => (
+                                    <span key={status} className={`cadence-anchor-summary-chip ${anchorStatusClass(status)}`}>
+                                      {status} {entry.anchorStatusCounts?.[status] ?? 0}
+                                    </span>
+                                  ))}
+                              </>
+                            ) : (
+                              <span className="cadence-anchor-summary-label">暂无锚点</span>
+                            )}
+                          </div>
                           <div className="cadence-reflection-anchor-links">
                             {archiveView === 'active' && (
                               <button
@@ -1088,7 +1177,7 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
                                 disabled={listLoading}
                                 aria-label="编辑这条反思并转到锚点区"
                               >
-                                添加
+                                添加锚点
                               </button>
                             )}
                             <button
@@ -1098,7 +1187,7 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
                               disabled={listLoading}
                               aria-label="查看这条反思的锚点"
                             >
-                              查看
+                              查看锚点
                             </button>
                           </div>
                         </div>
@@ -1119,25 +1208,33 @@ export function ReflectionWorkspace({ apiBase, token }: ReflectionWorkspaceProps
                                 {archiveBusyId === entry.id ? '正在恢复…' : '恢复到日常列表'}
                               </button>
                             ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  className="cadence-button cadence-button-quiet cadence-button-compact"
-                                  onClick={() => void changeReflectionArchive(entry, true)}
-                                  disabled={listLoading || archiveBusyId !== null}
-                                  aria-label={`归档这条反思：${excerpt(entry.body, 24)}`}
-                                >
-                                  {archiveBusyId === entry.id ? '正在归档…' : '归档'}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="cadence-button cadence-button-secondary cadence-button-compact"
-                                  onClick={() => openEdit(entry)}
-                                  disabled={listLoading}
-                                >
-                                  编辑
-                                </button>
-                              </>
+                              <details className="cadence-card-menu">
+                                <summary aria-label={`更多操作：${excerpt(entry.body, 24)}`}>···</summary>
+                                <div className="cadence-overflow-menu" role="menu">
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={(event) => {
+                                      event.currentTarget.closest('details')?.removeAttribute('open');
+                                      openEdit(entry);
+                                    }}
+                                    disabled={listLoading}
+                                  >
+                                    编辑
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={(event) => {
+                                      event.currentTarget.closest('details')?.removeAttribute('open');
+                                      void changeReflectionArchive(entry, true);
+                                    }}
+                                    disabled={listLoading || archiveBusyId !== null}
+                                  >
+                                    {archiveBusyId === entry.id ? '正在归档…' : '归档'}
+                                  </button>
+                                </div>
+                              </details>
                             )}
                           </div>
                         </footer>
