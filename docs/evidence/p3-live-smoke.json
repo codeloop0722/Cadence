@@ -1,0 +1,65 @@
+﻿{
+  "mode": "smoke",
+  "health": 200,
+  "enabledModules": [
+    {
+      "id": "reflection",
+      "version": "1.2.0",
+      "state": "enabled"
+    }
+  ],
+  "reflections": {
+    "count": 1,
+    "hasAnchorCount": true,
+    "sampleId": "360c8285-436b-45dd-a13c-6884f266e1ff"
+  },
+  "anchors": {
+    "count": 0,
+    "fields": []
+  },
+  "dimensions": {
+    "count": 1
+  },
+  "search": [
+    {
+      "length": 2,
+      "status": 200,
+      "count": 1,
+      "kinds": [
+        "reflection"
+      ],
+      "hasSnippet": true
+    },
+    {
+      "length": 3,
+      "status": 200,
+      "count": 1,
+      "kinds": [
+        "reflection"
+      ],
+      "hasSnippet": true
+    },
+    {
+      "length": 3,
+      "status": 200,
+      "count": 1,
+      "kinds": [
+        "reflection"
+      ],
+      "hasSnippet": true
+    }
+  ],
+  "emptyQuery": {
+    "status": 200,
+    "results": 0
+  },
+  "sampleSearch": {
+    "status": 200,
+    "count": 1,
+    "allHaveSnippet": true
+  },
+  "reflectionAnchorFilter": {
+    "status": 200,
+    "count": 0
+  }
+}

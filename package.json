@@ -1,0 +1,21 @@
+{
+  "name": "cadence-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": ">=22.22.1"
+  },
+  "scripts": {
+    "build": "pnpm --filter @cadence/web-client build",
+    "typecheck": "pnpm --filter @cadence/web-client typecheck",
+    "start": "node packages/kernel/src/standalone.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "fflate": "0.8.2",
+    "react": "19.3.1"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Cadence",
+    "description": "Adds a Cadence entry to the sidebar and a full-window shell backed by a loopback-only local service. On first use, reveal the local setup credential with your explicit confirmation, create the single local account, then sign in. Turning the plugin off stops the Cadence host while keeping its data in the Cadence data directory. This delivery includes only the UI shell and account access."
+  }
+}

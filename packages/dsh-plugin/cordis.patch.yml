@@ -1,0 +1,4 @@
+- insert:
+    - id: cadence
+      name: '@cadence/dsh-plugin'
+      config: {}

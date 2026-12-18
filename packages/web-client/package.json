@@ -1,0 +1,26 @@
+{
+  "name": "@cadence/web-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build && node scripts/build-dsh.mjs",
+    "build:web": "vite build",
+    "build:dsh": "node scripts/build-dsh.mjs",
+    "dev": "vite",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.0.1",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2",
+    "vite": "8.4.4"
+  }
+}

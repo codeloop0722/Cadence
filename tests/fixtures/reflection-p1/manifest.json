@@ -1,0 +1,20 @@
+{
+  "id": "reflection",
+  "name": "反思",
+  "version": "1.0.0",
+  "core": "^1.0.0",
+  "apiPrefix": "/api/v1/m/reflection",
+  "dataFile": "modules/reflection.db",
+  "migrations": [
+    "001_init.sql"
+  ],
+  "server": "server/index.js",
+  "client": "client/index.js",
+  "uiSlots": [
+    "nav.primary",
+    "page.reflection"
+  ],
+  "permissions": [],
+  "provides": [],
+  "consumes": []
+}
