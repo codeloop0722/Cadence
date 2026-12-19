@@ -19,11 +19,11 @@ import {
   type User,
 } from './api';
 import { moduleWorkspaceFor } from './module-workspaces';
+import { formatCadenceDate } from './format-date';
 
 interface CadenceAppProps {
   apiBase: string;
   embedded?: boolean;
-  onRequestClose?: () => void;
 }
 
 type Phase = 'loading' | 'setup' | 'login' | 'shell' | 'fatal';
@@ -39,12 +39,51 @@ function formatBytes(value: number): string {
 }
 
 function formatBackupTime(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString('zh-CN', { hour12: false });
+  return formatCadenceDate(value);
 }
 
 function BrandMark() {
   return <span className="cadence-mark" aria-hidden="true">C</span>;
+}
+
+function ArrowRightIcon({ size = 17 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 12h14" />
+      <path d="m13 6 6 6-6 6" />
+    </svg>
+  );
+}
+
+function DownloadIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 4v11" />
+      <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+      <path d="M5 20h14" />
+    </svg>
+  );
+}
+
+function UploadIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 17V6" />
+      <path d="m7.5 10.5 4.5-4.5 4.5 4.5" />
+      <path d="M5 20h14" />
+    </svg>
+  );
+}
+
+function RefreshIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 11a8 8 0 0 0-14.6-3.6L4 9" />
+      <path d="M4 5v4h4" />
+      <path d="M4 13a8 8 0 0 0 14.6 3.6L20 15" />
+      <path d="M20 19v-4h-4" />
+    </svg>
+  );
 }
 
 function SetupScreen({
@@ -105,7 +144,7 @@ function SetupScreen({
   async function restoreFromBackup() {
     if (!restoreFile) return;
     if (!credential.trim()) {
-      setRestoreError('请先在上方查看并填入这台电脑的首次设置凭据，再恢复备份。');
+      setRestoreError('请先填入上方的首次设置凭据。');
       setRestoreConfirming(false);
       return;
     }
@@ -145,18 +184,22 @@ function SetupScreen({
   }
 
   return (
-    <main className="cadence-center">
-      <section className="cadence-auth-card" aria-labelledby="cadence-setup-title">
-        <BrandMark />
-        <p className="cadence-eyebrow">Cadence · 首次设置</p>
-        <h1 id="cadence-setup-title">创建你的本机账号</h1>
-        <p className="cadence-lede">这是这台机器上的第一个账号。先取用一次性设置凭据，再为自己设置登录信息；如果已在别的电脑用过 Cadence，也可以直接从备份恢复。</p>
+    <main className="cadence-center cadence-auth-center">
+      <section className="cadence-auth-screen cadence-auth-screen-setup" aria-labelledby="cadence-setup-title">
+        <header className="cadence-auth-head">
+          <div className="cadence-auth-brand">
+            <BrandMark />
+            <span>Cadence</span>
+          </div>
+          <h1 id="cadence-setup-title">创建你的本机账号</h1>
+          <p className="cadence-auth-sub">先取用一次性凭据，再设置登录信息。</p>
+        </header>
         {notice && <p className="cadence-alert cadence-alert-success" role="status">{notice}</p>}
 
         <div className="cadence-credential-box">
           {revealed ? (
             <>
-              <p>首次设置凭据（仅在你创建账号前有效）</p>
+              <p>首次设置凭据</p>
               <div className="cadence-credential-value">
                 <code aria-label="首次设置凭据">{revealed.credential}</code>
                 <span>
@@ -172,11 +215,11 @@ function SetupScreen({
                   </button>
                 </span>
               </div>
-              <p className="cadence-path">也可在数据目录读取：<code>{revealed.filePath}</code></p>
+              <p className="cadence-path">数据目录：<code>{revealed.filePath}</code></p>
             </>
           ) : (
             <div className="cadence-credential-value">
-              <p style={{ margin: 0 }}>没有看到终端里的凭据？可以只在本机界面中查看。</p>
+              <p style={{ margin: 0 }}>也可以在本机查看。</p>
               <button
                 type="button"
                 className="cadence-button cadence-button-secondary"
@@ -191,11 +234,8 @@ function SetupScreen({
         </div>
 
         <details className="cadence-firstrun-restore">
-          <summary>已在另一台电脑用过 Cadence？从备份恢复</summary>
-          <p>
-            不用先创建新账号：从备份恢复后，备份里的账号和全部数据会带到这台电脑，之后直接用原来的用户名和密码登录。
-            请先在上方查看并填入这台电脑的首次设置凭据，再选择备份文件。
-          </p>
+          <summary>已有备份？从备份恢复</summary>
+          <p>先填入上方的首次设置凭据，再选择备份文件。</p>
           <label className="cadence-backup-file" htmlFor="cadence-firstrun-restore-file">
             <span>
               {restoreFile
@@ -216,11 +256,8 @@ function SetupScreen({
           </label>
           {restoreConfirming ? (
             <div className="cadence-restore-confirm" role="alertdialog" aria-labelledby="cadence-firstrun-restore-confirm-title">
-              <h3 id="cadence-firstrun-restore-confirm-title">确认用这份备份替换这台电脑的当前数据？</h3>
-              <p>
-                恢复会创建备份里的账号并恢复其数据；完成后不需要再创建账号，直接使用备份中的原用户名和密码登录。
-                当前数据会先另存一份恢复前备份。
-              </p>
+              <h3 id="cadence-firstrun-restore-confirm-title">确认恢复这份备份？</h3>
+              <p>将恢复备份中的账号和数据，当前数据会先另存一份。</p>
               <div className="cadence-backup-toolbar">
                 <button
                   type="button"
@@ -247,7 +284,7 @@ function SetupScreen({
                 className="cadence-button cadence-button-secondary"
                 onClick={() => {
                   if (!credential.trim()) {
-                    setRestoreError('请先在上方查看并填入这台电脑的首次设置凭据，再恢复备份。');
+                  setRestoreError('请先填入上方的首次设置凭据。');
                     return;
                   }
                   setRestoreError('');
@@ -262,7 +299,7 @@ function SetupScreen({
           {restoreError && <p className="cadence-alert" role="alert">{restoreError}</p>}
         </details>
 
-        <form onSubmit={submit} noValidate style={{ marginTop: 22 }}>
+        <form className="cadence-auth-form" onSubmit={submit} noValidate>
           <div className="cadence-field">
             <label htmlFor="cadence-setup-code">首次设置凭据</label>
             <input
@@ -290,7 +327,7 @@ function SetupScreen({
               disabled={busy || restoreBusy}
               required
             />
-            <p className="cadence-hint">1–64 个字符。当前仅支持这一个本机账号。</p>
+            <p className="cadence-hint">1–64 个字符。</p>
           </div>
           <div className="cadence-field">
             <label htmlFor="cadence-setup-password">密码</label>
@@ -321,13 +358,11 @@ function SetupScreen({
             />
           </div>
           {error && <p className="cadence-alert" role="alert">{error}</p>}
-          <div className="cadence-actions">
-            <button type="submit" className="cadence-button cadence-button-primary cadence-button-block" disabled={busy || restoreBusy}>
-              {busy ? '正在创建账号…' : '完成设置并进入 Cadence'}
-            </button>
-          </div>
-          <p className="cadence-mutation-note">账号创建成功后，首次设置凭据立即作废；之后使用用户名和密码登录。</p>
+          <button type="submit" className="cadence-button cadence-button-primary cadence-auth-submit" disabled={busy || restoreBusy}>
+            {busy ? '正在创建账号…' : '完成设置并进入 Cadence'}
+          </button>
         </form>
+        <p className="cadence-auth-footnote">设置完成后，这张凭据立即失效。</p>
       </section>
     </main>
   );
@@ -365,14 +400,18 @@ function LoginScreen({
   }
 
   return (
-    <main className="cadence-center">
-      <section className="cadence-auth-card" aria-labelledby="cadence-login-title">
-        <BrandMark />
-        <p className="cadence-eyebrow">Cadence · 安全登录</p>
-        <h1 id="cadence-login-title">欢迎回来</h1>
-        <p className="cadence-lede">登录后继续整理你自己的反思与记录。</p>
+    <main className="cadence-center cadence-auth-center">
+      <section className="cadence-auth-screen cadence-auth-screen-login" aria-labelledby="cadence-login-title">
+        <header className="cadence-auth-head">
+          <div className="cadence-auth-brand">
+            <BrandMark />
+            <span>Cadence</span>
+          </div>
+          <h1 id="cadence-login-title">欢迎回来</h1>
+          <p className="cadence-auth-sub">接着写下今天想留下的东西。</p>
+        </header>
         {notice && <p className="cadence-alert cadence-alert-success" role="status">{notice}</p>}
-        <form onSubmit={submit} noValidate>
+        <form className="cadence-auth-form" onSubmit={submit} noValidate>
           <div className="cadence-field">
             <label htmlFor="cadence-login-username">用户名</label>
             <input
@@ -397,13 +436,11 @@ function LoginScreen({
             />
           </div>
           {error && <p className="cadence-alert" role="alert">{error}</p>}
-          <div className="cadence-actions">
-            <button type="submit" className="cadence-button cadence-button-primary cadence-button-block" disabled={busy}>
-              {busy ? '正在登录…' : '登录'}
-            </button>
-          </div>
+          <button type="submit" className="cadence-button cadence-button-primary cadence-auth-submit" disabled={busy}>
+            {busy ? '正在登录…' : '登录'}
+          </button>
         </form>
-        <p className="cadence-mutation-note">只能从这台设备上的 Cadence 本机服务访问。连续输错会暂时限制登录尝试。</p>
+        <p className="cadence-auth-footnote">仅限本机访问；连续输错会暂时限制登录。</p>
       </section>
     </main>
   );
@@ -500,80 +537,83 @@ function BackupPanel({
   const hours = schedule ? Math.round((schedule.intervalMs / 3_600_000) * 100) / 100 : null;
 
   return (
-    <>
-      <section className="cadence-card cadence-backup-panel" aria-labelledby="cadence-backup-title">
-        <p className="cadence-eyebrow">数据独立 · 可迁移</p>
-        <h2 id="cadence-backup-title">备份你的数据</h2>
-        <p>
-          备份包含内核库、模块库和已保留的 orphan 数据。每个数据库都会先通过完整性校验，再装入带校验和的压缩包。
-        </p>
-        <div className="cadence-backup-toolbar">
+    <div className="cadence-data-page">
+      <section className="cadence-data-section cadence-backup-panel" aria-labelledby="cadence-backup-title">
+        <div className="cadence-data-head">
+          <div>
+            <h2 id="cadence-backup-title">备份</h2>
+            <p className="cadence-data-desc">
+              {schedule && schedule.running
+                ? `定时备份每 ${hours} 小时一次，保留最近 ${schedule.retentionCount} 份。`
+                : '把数据安稳地留在本机。'}
+            </p>
+          </div>
           <button
             type="button"
-            className="cadence-button cadence-button-primary"
+            className="cadence-button cadence-button-primary cadence-data-primary"
             onClick={() => void createBackup()}
             disabled={busy !== null}
           >
             {busy === 'create' ? '正在创建备份…' : '立即备份'}
           </button>
-          {schedule && (
-            <p className="cadence-backup-schedule" role="status">
-              {schedule.running
-                ? `定时备份已启用：每 ${hours} 小时一次，保留最近 ${schedule.retentionCount} 份。`
-                : '定时备份当前未运行。'}
-            </p>
-          )}
         </div>
+        {schedule && !schedule.running && <p className="cadence-backup-schedule" role="status">定时备份未运行。</p>}
         {notice && <p className="cadence-alert cadence-alert-success" role="status">{notice}</p>}
         {error && <p className="cadence-alert" role="alert">{error}</p>}
         <div className="cadence-backup-list-head">
           <h3>备份文件</h3>
           <button
             type="button"
-            className="cadence-button cadence-button-quiet cadence-button-compact"
+            className="cadence-button cadence-button-quiet cadence-button-compact cadence-data-refresh"
             onClick={() => void loadBackups()}
             disabled={busy !== null || loading}
           >
-            刷新列表
+            <RefreshIcon />
+            <span>刷新列表</span>
           </button>
         </div>
         {loading ? (
           <p className="cadence-backup-empty">正在读取备份列表…</p>
         ) : backups.length === 0 ? (
-          <p className="cadence-backup-empty">还没有备份。点击“立即备份”留存第一份。</p>
+          <p className="cadence-backup-empty">还没有备份。</p>
         ) : (
           <ul className="cadence-backup-list" aria-label="备份文件列表">
             {backups.map((item) => (
               <li key={item.id}>
                 <div>
-                  <em className={item.source === 'pre-restore' ? 'cadence-backup-kind is-pre-restore' : 'cadence-backup-kind'}>
-                    {item.source === 'pre-restore' ? '恢复前自动备份' : '备份副本'}
-                  </em>
-                  <strong>{formatBackupTime(item.createdAt)}</strong>
+                  <span className="cadence-backup-meta">
+                    <strong>{formatBackupTime(item.createdAt)}</strong>
+                    <span>{formatBytes(item.sizeBytes)}</span>
+                    <em className={item.source === 'pre-restore' ? 'cadence-backup-kind is-pre-restore' : 'cadence-backup-kind'}>
+                      {item.source === 'pre-restore' ? '恢复前自动备份' : '备份副本'}
+                    </em>
+                  </span>
                   <code>{item.filename}</code>
-                  <span>{formatBytes(item.sizeBytes)}</span>
                 </div>
                 <button
                   type="button"
                   className="cadence-button cadence-button-quiet cadence-button-compact"
                   onClick={() => void downloadItem(item.filename)}
                   disabled={busy !== null}
+                  aria-label={`下载 ${item.filename}`}
                 >
-                  下载
+                  <DownloadIcon />
+                  <span>下载</span>
                 </button>
               </li>
             ))}
           </ul>
         )}
       </section>
-      <section className="cadence-card cadence-backup-panel cadence-restore-panel" aria-labelledby="cadence-restore-title">
-        <p className="cadence-eyebrow">维护操作 · 需要重新登录</p>
-        <h2 id="cadence-restore-title">从备份恢复</h2>
-        <p>
-          恢复期间会暂停新请求并等待正在进行的操作，关闭所有数据库连接，校验备份包后先备份当前数据，再替换并重新打开。
-          这不是断电自动恢复功能；请保持本机在线直到操作结束。
-        </p>
+      <section className="cadence-data-section cadence-restore-panel" aria-labelledby="cadence-restore-title">
+        <div className="cadence-data-head">
+          <div>
+            <h2 id="cadence-restore-title">从备份恢复</h2>
+            <p className="cadence-data-desc">恢复会替换当前数据，并先自动保存一份恢复前备份。</p>
+          </div>
+        </div>
         <label className="cadence-backup-file" htmlFor="cadence-restore-file">
+          <UploadIcon />
           <span>{selectedFile ? `已选择：${selectedFile.name}（${formatBytes(selectedFile.size)}）` : '选择 Cadence 备份文件（.zip）'}</span>
           <input
             id="cadence-restore-file"
@@ -589,7 +629,7 @@ function BackupPanel({
           />
         </label>
         {!confirming ? (
-          <div className="cadence-backup-toolbar">
+          <div className="cadence-backup-toolbar cadence-data-actions">
             <button
               type="button"
               className="cadence-button cadence-button-secondary"
@@ -602,10 +642,7 @@ function BackupPanel({
         ) : (
           <div className="cadence-restore-confirm" role="alertdialog" aria-labelledby="cadence-restore-confirm-title">
             <h3 id="cadence-restore-confirm-title">确认用这份备份替换当前数据？</h3>
-            <p>
-              当前数据会先另存一份恢复前备份；替换完成后，旧登录会话全部失效，你需要使用备份里的账号重新登录。
-              如果备份包含当前不存在的模块，其数据会保留在 orphan 目录，不加载也不删除。
-            </p>
+            <p>当前数据会先备份；恢复后旧会话失效，需要用备份中的账号重新登录。</p>
             <div className="cadence-backup-toolbar">
               <button
                 type="button"
@@ -627,7 +664,7 @@ function BackupPanel({
           </div>
         )}
       </section>
-    </>
+    </div>
   );
 }
 
@@ -695,7 +732,7 @@ function Shell({
           <BrandMark />
           <div>
             <strong className="cadence-brand-name">Cadence</strong>
-            <span className="cadence-brand-sub">给反思一点节奏</span>
+            <span className="cadence-brand-sub">给耳语一点节奏</span>
           </div>
         </div>
         <nav className="cadence-nav" aria-label="主导航">
@@ -748,21 +785,14 @@ function Shell({
       </aside>
       <main className="cadence-main">
         <div className="cadence-main-inner">
-          {(!activeSlot || !ModuleWorkspace) && (
-            <header className="cadence-main-head">
-              <div>
-                <p className="cadence-eyebrow">
-                  {showBackups ? '数据管理' : activeSlot ? '暂时无法打开' : '你的个人空间'}
-                </p>
-                <h1>{showBackups ? '备份与恢复' : activeSlot ? activeSlot.title || activeSlot.label : '首页'}</h1>
-                <p className="cadence-greeting">
-                  {showBackups
-                    ? '为你的数据留存副本，或在需要时恢复。'
-                    : activeSlot
-                      ? '这个页面暂时无法打开，请稍后再试。'
-                      : `你好，${user.username}。`}
-                </p>
-              </div>
+          {showBackups && (
+            <header className="cadence-main-head cadence-main-head-compact">
+              <h1>数据管理</h1>
+            </header>
+          )}
+          {activeSlot && !ModuleWorkspace && (
+            <header className="cadence-main-head cadence-main-head-compact">
+              <h1>{activeSlot.title || activeSlot.label}</h1>
             </header>
           )}
           {slotsError && <p className="cadence-alert" role="status">页面暂时无法刷新：{slotsError}</p>}
@@ -786,20 +816,12 @@ function Shell({
             </div>
           ) : (
             <>
-              <section className="cadence-card cadence-welcome" id="home" aria-labelledby="cadence-welcome-title">
-                <p className="cadence-eyebrow">我的空间</p>
-                <h2 id="cadence-welcome-title">从想留下的地方开始</h2>
-                <p>
-                  Cadence 是一个由你自己书写、自己整理、自己回看的生活记录空间。
-                  可以从下面的模块进入，也可以随时回到这里。
-                </p>
+              <section className="cadence-home-intro" id="home" aria-labelledby="cadence-welcome-title">
+                <p className="cadence-home-greeting">你好，{user.username}</p>
+                <h1 id="cadence-welcome-title">从想留下的地方开始</h1>
               </section>
               {navigationSlots.length > 0 ? (
-                <section className="cadence-home-modules" aria-labelledby="cadence-home-modules-title">
-                  <div className="cadence-home-modules-head">
-                    <p className="cadence-eyebrow">模块</p>
-                    <h2 id="cadence-home-modules-title">进入你的空间</h2>
-                  </div>
+                <section className="cadence-home-modules" aria-label="你的空间">
                   <div className="cadence-home-module-grid">
                     {navigationSlots.map((slot) => (
                       <button
@@ -812,8 +834,10 @@ function Shell({
                         }}
                       >
                         <span className="cadence-home-module-name">{slot.title || slot.label}</span>
-                        <span className="cadence-home-module-desc">{slot.description || '打开这个模块。'}</span>
-                        <span className="cadence-home-module-enter" aria-hidden="true">进入 →</span>
+                        <span className="cadence-home-module-desc">{slot.description || ''}</span>
+                        <span className="cadence-home-module-enter" aria-hidden="true">
+                          <ArrowRightIcon />
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -831,7 +855,7 @@ function Shell({
   );
 }
 
-export function CadenceApp({ apiBase, embedded = false, onRequestClose }: CadenceAppProps) {
+export function CadenceApp({ apiBase, embedded = false }: CadenceAppProps) {
   const [phase, setPhase] = React.useState<Phase>('loading');
   const [user, setUser] = React.useState<User | null>(null);
   const [fatalError, setFatalError] = React.useState('');
@@ -897,10 +921,10 @@ export function CadenceApp({ apiBase, embedded = false, onRequestClose }: Cadenc
     clearStoredToken();
     setUser(null);
     const orphanNote = result.orphaned.length > 0
-      ? ` ${result.orphaned.length} 个缺失模块的数据已保留在 orphan 目录，未加载、未删除。`
+      ? ` 另有 ${result.orphaned.length} 个缺失模块的数据已保留。`
       : '';
     setRestoreNotice(
-      `恢复完成，原登录会话已失效，请使用备份中的账号密码重新登录。恢复前备份：${result.preRestoreBackup.filename}。${orphanNote}`,
+      `恢复完成，请重新登录。恢复前备份：${result.preRestoreBackup.filename}。${orphanNote}`,
     );
     setPhase('login');
   }
@@ -910,17 +934,17 @@ export function CadenceApp({ apiBase, embedded = false, onRequestClose }: Cadenc
     clearStoredToken();
     setUser(null);
     const orphanNote = result.orphaned.length > 0
-      ? ` ${result.orphaned.length} 个缺失模块的数据已保留在 orphan 目录，未加载、未删除。`
+      ? ` 另有 ${result.orphaned.length} 个缺失模块的数据已保留。`
       : '';
     const summary = `恢复完成，原登录会话已失效。恢复前备份：${result.preRestoreBackup.filename}。${orphanNote}`;
     try {
       const status = await apiRequest<SetupStatus>(apiBase, '/setup/status');
       setCredentialFile(status.setupCredentialFile);
       if (status.setupRequired) {
-        setRestoreNotice(`${summary} 这份备份里没有可用账号。这台电脑已重新生成首次设置凭据，请重新查看凭据并继续创建本机账号。`);
+        setRestoreNotice(`${summary} 备份中没有可用账号，请重新查看凭据并创建账号。`);
         await bootstrap();
       } else {
-        setRestoreNotice(`${summary} 请使用备份中的原用户名和密码登录。`);
+        setRestoreNotice(`${summary} 请用备份中的账号和密码登录。`);
         setPhase('login');
       }
     } catch (caught) {
@@ -985,11 +1009,6 @@ export function CadenceApp({ apiBase, embedded = false, onRequestClose }: Cadenc
 
   return (
     <div className={embedded ? 'cadence-app cadence-app-embedded' : 'cadence-app'}>
-      {onRequestClose && (
-        <button type="button" className="cadence-panel-close" aria-label="关闭 Cadence" onClick={onRequestClose}>
-          ×
-        </button>
-      )}
       {content}
     </div>
   );

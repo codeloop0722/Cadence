@@ -8,15 +8,15 @@ export function register(ctx) {
   const controller = new AbortController();
   ctx.slot.register('nav.primary', {
     id: 'reflection.nav',
-    label: '反思',
-    title: '反思记录',
-    description: '自己写下此刻的反思，保留原文，按自己定义的维度回看。',
+    label: '耳语',
+    title: '耳语记录',
+    description: '自己写下此刻的耳语，保留原文，按自己定义的维度回看。',
     order: 100,
   });
   ctx.slot.register('page.reflection', {
     id: 'reflection.page',
-    label: '反思记录',
-    title: '反思记录',
+    label: '耳语记录',
+    title: '耳语记录',
     description: '写下你自己想留下的内容；不替你规划，也不替你下结论。',
     order: 100,
   });

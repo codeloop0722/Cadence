@@ -1,6 +1,17 @@
 import * as React from 'react';
 import { apiRequest } from '../../../packages/web-client/src/api';
+import { formatCadenceDate } from '../../../packages/web-client/src/format-date';
+import { listLabel } from './list-label';
+import { ConfirmDialog } from './ConfirmDialog';
 import { ReflectionDrawer } from './ReflectionDrawer';
+import {
+  ArrowLeftIcon,
+  CloseIcon,
+  ExternalLinkIcon,
+  HistoryIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+} from './ui-icons';
 import {
   ANCHOR_STATUSES,
   AnchorStatus,
@@ -54,6 +65,7 @@ interface AnchorEditorSession {
   reflectionId: string | null;
   initialBody: string;
   boundReflection: AnchorReflection | null;
+  original: AnchorEntry | null;
   versionNo: number | null;
 }
 
@@ -64,6 +76,10 @@ interface AnchorWorkspaceProps {
   onClearSourceFilter?: () => void;
   onViewReflection: (reflectionId: string, archived?: boolean) => void;
   focusAnchor?: { id: string; nonce: number } | null;
+  createAnchorRequest?: { reflectionId: string; nonce: number } | null;
+  filtersOpen?: boolean;
+  onFiltersOpenChange?: (open: boolean) => void;
+  onSubpageOpenChange?: (open: boolean) => void;
 }
 
 function messageOf(error: unknown): string {
@@ -71,16 +87,7 @@ function messageOf(error: unknown): string {
 }
 
 function formatAnchorTime(value: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  return formatCadenceDate(value);
 }
 
 function excerpt(body: string, length = 42): string {
@@ -97,8 +104,13 @@ export function AnchorWorkspace({
   apiBase,
   token,
   sourceReflectionId = null,
+  onClearSourceFilter = undefined,
   onViewReflection,
   focusAnchor = null,
+  createAnchorRequest = null,
+  filtersOpen = false,
+  onFiltersOpenChange = undefined,
+  onSubpageOpenChange = undefined,
 }: AnchorWorkspaceProps) {
   const [anchors, setAnchors] = React.useState<AnchorEntry[]>([]);
   const [reflections, setReflections] = React.useState<AnchorReflection[]>([]);
@@ -114,34 +126,37 @@ export function AnchorWorkspace({
   const [originFilter, setOriginFilter] = React.useState<string>(sourceReflectionId ?? 'all');
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [statusBusyId, setStatusBusyId] = React.useState<string | null>(null);
-  const [locatedAnchorId, setLocatedAnchorId] = React.useState<string | null>(null);
-  const [filtersOpen, setFiltersOpen] = React.useState(false);
-
   const [editor, setEditor] = React.useState<AnchorEditorSession | null>(null);
   const [body, setBody] = React.useState('');
   const [saving, setSaving] = React.useState(false);
   const [formError, setFormError] = React.useState('');
   const [discardConfirm, setDiscardConfirm] = React.useState(false);
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false);
+  const [detailAnchor, setDetailAnchor] = React.useState<AnchorEntry | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<AnchorEntry | null>(null);
   const [history, setHistory] = React.useState<AnchorVersion[]>([]);
   const [historyLoading, setHistoryLoading] = React.useState(false);
   const [historyError, setHistoryError] = React.useState('');
+  const [historyOpen, setHistoryOpen] = React.useState(false);
 
-  const writeButtonRef = React.useRef<HTMLButtonElement>(null);
-  const returnFocusRef = React.useRef<HTMLElement | null>(null);
-  const overlayWasOpenRef = React.useRef(false);
   const historyRequestRef = React.useRef(0);
   const noticeTimerRef = React.useRef<number | null>(null);
   const handledFocusNonceRef = React.useRef(0);
-  const cardRefs = React.useRef(new Map<string, HTMLElement>());
+  const handledCreateNonceRef = React.useRef(0);
+  const writingAreaRef = React.useRef<HTMLTextAreaElement | null>(null);
+
+  React.useEffect(() => {
+    const area = writingAreaRef.current;
+    if (!area) return;
+    area.style.height = 'auto';
+    area.style.height = `${Math.max(area.scrollHeight, 320)}px`;
+  }, [body, editor]);
   const tokenRef = token;
-  const overlayOpen = editor !== null;
   const dirty = editor !== null && (
     body !== editor.initialBody
     || editor.reflectionId !== editor.initialReflectionId
   );
 
-  function setNotice(message: string, undo: (() => void) | null = null) {
+    function setNotice(message: string, undo: (() => void) | null = null) {
     if (noticeTimerRef.current !== null) {
       window.clearTimeout(noticeTimerRef.current);
       noticeTimerRef.current = null;
@@ -203,29 +218,22 @@ export function AnchorWorkspace({
     return () => { current = false; };
   }, [readAnchors, readReflectionsForBinding, tokenRef]);
 
-  React.useEffect(() => {
-    if (overlayWasOpenRef.current && !overlayOpen) {
-      const target = returnFocusRef.current;
-      returnFocusRef.current = null;
-      if (target && target.isConnected) target.focus();
-      else writeButtonRef.current?.focus();
-    }
-    overlayWasOpenRef.current = overlayOpen;
-  }, [overlayOpen]);
-
   React.useEffect(() => () => {
     historyRequestRef.current += 1;
     if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
   }, []);
 
   React.useEffect(() => {
-    if (!locatedAnchorId) return undefined;
-    const timer = window.setTimeout(() => setLocatedAnchorId(null), 3800);
-    return () => window.clearTimeout(timer);
-  }, [locatedAnchorId]);
+    onSubpageOpenChange?.(editor !== null || detailAnchor !== null);
+  }, [editor, detailAnchor, onSubpageOpenChange]);
 
-  // A search result names the exact anchor. If a local source filter hides it,
-  // widen to all anchors first, then locate the card and open its drawer.
+  React.useEffect(() => {
+    if (!createAnchorRequest || handledCreateNonceRef.current === createAnchorRequest.nonce || initialLoading) return;
+    handledCreateNonceRef.current = createAnchorRequest.nonce;
+      openCreate(createAnchorRequest.reflectionId || null);
+  }, [createAnchorRequest, initialLoading]);
+
+  // 搜索定位选中锚点后打开只读详情页；若本地筛选隐藏它，先放宽筛选。
   React.useEffect(() => {
     if (!focusAnchor || handledFocusNonceRef.current === focusAnchor.nonce || initialLoading || listLoading) return;
     if (archiveView !== 'active') {
@@ -249,16 +257,10 @@ export function AnchorWorkspace({
       return;
     }
     handledFocusNonceRef.current = focusAnchor.nonce;
-    setLocatedAnchorId(target.id);
-    const card = cardRefs.current.get(target.id);
-    if (card) {
-      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      card.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
-    }
-    openEdit(target);
+    openDetail(target);
   }, [anchors, archiveView, focusAnchor, initialLoading, listLoading, originFilter, range, statusFilter]);
 
-  async function refreshData(nextArchiveView: 'active' | 'archived' = archiveView) {
+  async function refreshData(nextArchiveView: 'active' | 'archived' = archiveView): Promise<AnchorEntry[] | null> {
     setListLoading(true);
     try {
       const [nextAnchors, nextReflections] = await Promise.all([
@@ -268,8 +270,10 @@ export function AnchorWorkspace({
       setAnchors(nextAnchors);
       setReflections(nextReflections);
       setListError('');
+      return nextAnchors;
     } catch (caught) {
       setListError(messageOf(caught));
+      return null;
     } finally {
       setListLoading(false);
     }
@@ -286,13 +290,37 @@ export function AnchorWorkspace({
     setArchiveBusyId(id);
     setListError('');
     try {
-      await apiRequest<{ anchor: AnchorEntry }>(
+      const result = await apiRequest<{ anchor: AnchorEntry }>(
         apiBase,
         `${REFLECTION_API}/anchors/${encodeURIComponent(id)}`,
         { method: 'PATCH', token: tokenRef, body: { archived: false } },
       );
+      setDetailAnchor((current) => (current?.id === id ? result.anchor : current));
       setNotice('锚点已恢复到当前列表；状态、版本和来源都没有变化。');
       await refreshData(archiveView);
+    } catch (caught) {
+      setListError(messageOf(caught));
+    } finally {
+      setArchiveBusyId(null);
+    }
+  }
+
+  async function restoreAnchorFromDetail() {
+    if (!detailAnchor || archiveBusyId) return;
+    const target = detailAnchor;
+    setArchiveBusyId(target.id);
+    setListError('');
+    setNotice('');
+    try {
+      await apiRequest<{ anchor: AnchorEntry }>(
+        apiBase,
+        `${REFLECTION_API}/anchors/${encodeURIComponent(target.id)}`,
+        { method: 'PATCH', token: tokenRef, body: { archived: false } },
+      );
+      setDetailAnchor(null);
+      setArchiveView('active');
+      setNotice('锚点已恢复到当前列表；状态、版本和来源都没有变化。');
+      await refreshData('active');
     } catch (caught) {
       setListError(messageOf(caught));
     } finally {
@@ -327,28 +355,38 @@ export function AnchorWorkspace({
     }
   }
 
-  function rememberFocusTarget() {
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  }
-
   function closeEditor() {
     historyRequestRef.current += 1;
     setEditor(null);
+    setHistoryOpen(false);
     setBody('');
     setFormError('');
     setDiscardConfirm(false);
-    setDeleteConfirmOpen(false);
     setHistory([]);
     setHistoryError('');
     setHistoryLoading(false);
   }
 
-  function openCreate() {
-    rememberFocusTarget();
+  function openDetail(anchor: AnchorEntry) {
     setNotice('');
-    const defaultReflectionId = originFilter !== 'all' && originFilter !== UNBOUND_FILTER
-      ? originFilter
-      : null;
+    setListError('');
+    setEditor(null);
+    setDetailAnchor(anchor);
+    setDiscardConfirm(false);
+    onFiltersOpenChange?.(false);
+    setHistory([]);
+    setHistoryError('');
+    setHistoryOpen(false);
+  }
+
+  function openCreate(prefillReflectionId?: string | null) {
+    setNotice('');
+    setListError('');
+    setDetailAnchor(null);
+    onFiltersOpenChange?.(false);
+    const defaultReflectionId = prefillReflectionId !== undefined
+      ? prefillReflectionId
+      : (originFilter !== 'all' && originFilter !== UNBOUND_FILTER ? originFilter : null);
     const defaultBoundReflection = defaultReflectionId
       ? reflections.find((item) => item.id === defaultReflectionId) ?? null
       : null;
@@ -359,15 +397,16 @@ export function AnchorWorkspace({
       reflectionId: defaultReflectionId,
       initialBody: '',
       boundReflection: defaultBoundReflection,
+      original: null,
       versionNo: null,
     });
     setBody('');
     setFormError('');
     setDiscardConfirm(false);
-    setDeleteConfirmOpen(false);
     setHistory([]);
     setHistoryError('');
     setHistoryLoading(false);
+    setHistoryOpen(false);
   }
 
   async function loadHistory(id: string) {
@@ -380,7 +419,9 @@ export function AnchorWorkspace({
         `${REFLECTION_API}/anchors/${encodeURIComponent(id)}`,
         { token: tokenRef },
       );
-      if (requestId === historyRequestRef.current) setHistory(result.versions);
+      if (requestId === historyRequestRef.current) {
+        setHistory(result.versions);
+      }
     } catch (caught) {
       if (requestId === historyRequestRef.current) setHistoryError(messageOf(caught));
     } finally {
@@ -389,8 +430,9 @@ export function AnchorWorkspace({
   }
 
   function openEdit(anchor: AnchorEntry) {
-    rememberFocusTarget();
     setNotice('');
+    setListError('');
+    onFiltersOpenChange?.(false);
     setEditor({
       mode: 'edit',
       id: anchor.id,
@@ -398,23 +440,25 @@ export function AnchorWorkspace({
       reflectionId: anchor.reflectionId,
       initialBody: anchor.body,
       boundReflection: anchor.reflection,
+      original: anchor,
       versionNo: anchor.versionNo,
     });
     setBody(anchor.body);
     setFormError('');
     setDiscardConfirm(false);
-    setDeleteConfirmOpen(false);
     setHistory([]);
     setHistoryError('');
-    void loadHistory(anchor.id);
+    setHistoryOpen(false);
+  }
+
+  function openHistory() {
+    if (!detailAnchor) return;
+    setHistoryOpen(true);
+    void loadHistory(detailAnchor.id);
   }
 
   function requestCloseEditor() {
     if (saving || deletingId !== null) return;
-    if (deleteConfirmOpen) {
-      setDeleteConfirmOpen(false);
-      return;
-    }
     if (discardConfirm) {
       setDiscardConfirm(false);
       return;
@@ -444,7 +488,6 @@ export function AnchorWorkspace({
     if (!editor || saving || deletingId !== null) return;
     setFormError('');
     setNotice('');
-    if (deleteConfirmOpen) return;
     const characterCount = [...body].length;
     if (!body.trim()) {
       setFormError('先写下一点你想守住的方向。');
@@ -479,13 +522,11 @@ export function AnchorWorkspace({
           { method: 'PATCH', token: tokenRef, body: payload },
         );
         if (bodyChanged) {
-          setNotice(
-            `已保存为第 ${result.anchor.versionNo} 版${bindingChanged ? '，归属也已更新' : ''}；旧版本仍留在版本历史里。`,
-          );
+          setNotice(`已保存为第 ${result.anchor.versionNo} 版${bindingChanged ? '，归属也已更新' : ''}。`);
         } else if (result.anchor.reflectionId === null) {
-          setNotice('锚点已移出为未关联；正文版本、状态和状态时间都没有改动，之后仍可重新绑定。');
+          setNotice('已改为未关联耳语。');
         } else {
-          setNotice('锚点已改为绑定到所选反思；正文版本、状态和状态时间都没有改动。');
+          setNotice('已更新所属耳语。');
         }
       } else {
         const result = await apiRequest<{ anchor: AnchorEntry }>(
@@ -499,12 +540,17 @@ export function AnchorWorkspace({
         );
         setNotice(
           result.anchor.reflectionId === null
-            ? '锚点已创建，暂未关联反思；之后可以在这里重新绑定。'
-            : '锚点已创建并绑定到所选反思。',
+            ? '锚点已创建，暂未关联耳语。'
+            : '锚点已创建并绑定到所选耳语。',
         );
       }
+      const savedId = editor.id;
+      const wasDetailEdit = detailAnchor?.id === savedId;
       closeEditor();
-      await refreshData();
+      const freshAnchors = await refreshData();
+      if (wasDetailEdit && savedId) {
+        setDetailAnchor(freshAnchors?.find((item) => item.id === savedId) ?? null);
+      }
     } catch (caught) {
       setFormError(messageOf(caught));
     } finally {
@@ -513,22 +559,28 @@ export function AnchorWorkspace({
   }
 
   async function deleteAnchor() {
-    if (!editor?.id || deletingId) return;
-    setDeletingId(editor.id);
+    if (!deleteTarget || deletingId) return;
+    const target = deleteTarget;
+    setDeletingId(target.id);
     setListError('');
     setNotice('');
     try {
       await apiRequest<{ deleted: true; id: string }>(
         apiBase,
-        `${REFLECTION_API}/anchors/${encodeURIComponent(editor.id)}`,
+        `${REFLECTION_API}/anchors/${encodeURIComponent(target.id)}`,
         { method: 'DELETE', token: tokenRef },
       );
-      closeEditor();
-      setNotice('锚点及其全部版本历史已删除；反思原文和其他锚点都还在。');
+      if (editor?.id === target.id) closeEditor();
+      if (detailAnchor?.id === target.id) {
+        setDetailAnchor(null);
+        setHistoryOpen(false);
+      }
+      setDeleteTarget(null);
+      setNotice('锚点及其全部版本历史已删除；耳语原文和其他锚点都还在。');
       await refreshData();
     } catch (caught) {
-      setDeleteConfirmOpen(false);
-      setFormError(messageOf(caught));
+      setDeleteTarget(null);
+      setListError(messageOf(caught));
     } finally {
       setDeletingId(null);
     }
@@ -548,7 +600,8 @@ export function AnchorWorkspace({
       setAnchors((current) => current.map((item) => (
         item.id === result.anchor.id ? result.anchor : item
       )));
-      setNotice(`锚点状态已改为“${result.anchor.status}”；正文、版本和归属都没有改动，只有状态及其时间更新。`);
+      setDetailAnchor((current) => (current?.id === result.anchor.id ? result.anchor : current));
+      setNotice(`锚点状态已改为“${result.anchor.status}”。`);
     } catch (caught) {
       setListError(messageOf(caught));
     } finally {
@@ -559,13 +612,34 @@ export function AnchorWorkspace({
   function viewSourceFromEditor() {
     if (!editor || !editor.reflectionId || saving) return;
     if (dirty) {
-      setFormError('有尚未保存的修改。请先保存，或取消并关闭，再查看这条反思。');
+      setFormError('有尚未保存的修改。请先保存，或取消并关闭，再查看这条耳语。');
       return;
     }
     const reflectionId = editor.reflectionId;
     const archived = Boolean(editor.boundReflection?.archivedAt);
     closeEditor();
     onViewReflection(reflectionId, archived);
+  }
+
+  function renderDeleteDialog() {
+    if (!deleteTarget) return null;
+    return (
+      <ConfirmDialog
+        titleId="cadence-anchor-delete-title"
+        title="删除这个锚点？"
+        confirmLabel="确认删除锚点"
+        busyLabel="正在删除…"
+        busy={deletingId !== null}
+        danger
+        onConfirm={() => { void deleteAnchor(); }}
+        onCancel={() => { if (deletingId === null) setDeleteTarget(null); }}
+      >
+        <p>
+          全部 {deleteTarget.versionNo} 个版本都会永久删除，无法找回。
+          {deleteTarget.reflection ? ' 所属耳语不会被删除。' : ''}
+        </p>
+      </ConfirmDialog>
+    );
   }
 
   if (initialLoading) {
@@ -600,34 +674,368 @@ export function AnchorWorkspace({
       ? scopedAnchors.filter((anchor) => anchor.reflectionId === null)
       : scopedAnchors.filter((anchor) => anchor.reflectionId === originFilter);
   const filtersActive = originFilter !== 'all' || range !== 'all' || statusFilter !== 'all';
-  const filterCount = (originFilter !== 'all' ? 1 : 0)
-    + (range !== 'all' ? 1 : 0)
-    + (statusFilter !== 'all' ? 1 : 0)
-    + (archiveView === 'archived' ? 1 : 0);
+  const hasAnchorFilters = filtersActive || archiveView === 'archived';
+  const anchorRangeLabel = REVIEW_RANGES.find((option) => option.value === range)?.label ?? '';
   const bindingChanged = editor !== null && editor.reflectionId !== editor.initialReflectionId;
+
+  function clearAnchorFilters() {
+    if (originFilter !== 'all') {
+      setOriginFilter('all');
+      onClearSourceFilter?.();
+    }
+    setRange('all');
+    setStatusFilter('all');
+    if (archiveView === 'archived') void switchArchiveView('active');
+  }
 
   let rebindNote = '';
   if (editor && editor.mode === 'edit' && bindingChanged) {
     const oldReflection = reflections.find((item) => item.id === editor.initialReflectionId) ?? null;
     const fromLabel = editor.initialReflectionId
-      ? `「${excerpt(oldReflection?.body ?? '原反思', 24)}」`
-      : '未关联反思';
+      ? `「${excerpt(oldReflection?.body ?? '原耳语', 24)}」`
+      : '未关联耳语';
     const toLabel = editor.reflectionId
-      ? `「${excerpt(editor.boundReflection?.body ?? '所选反思', 24)}」`
-      : '未关联反思';
+      ? `「${excerpt(editor.boundReflection?.body ?? '所选耳语', 24)}」`
+      : '未关联耳语';
     rebindNote = editor.reflectionId === null
-      ? `保存后：从${fromLabel}移出，变为未关联。锚点不会被删除；正文版本、状态、状态时间和全部版本历史都保留。`
-      : `保存后：从${fromLabel}改为绑定${toLabel}。原反思正文不变，锚点不会被删除；正文版本、状态、状态时间和全部版本历史都保留。`;
+      ? `保存后：${fromLabel} → 未关联耳语。`
+      : `保存后：${fromLabel} → ${toLabel}。`;
+  }
+
+  if (detailAnchor && !editor) {
+    const detailMeta: React.ReactNode[] = [
+      <span key="created">写下于 <time dateTime={detailAnchor.createdAt}>{formatAnchorTime(detailAnchor.createdAt)}</time></span>,
+    ];
+    if (detailAnchor.updatedAt !== detailAnchor.createdAt) {
+      detailMeta.push(
+        <span key="updated">编辑于 <time dateTime={detailAnchor.updatedAt}>{formatAnchorTime(detailAnchor.updatedAt)}</time></span>,
+      );
+    }
+    if (
+      detailAnchor.statusChangedAt
+      && detailAnchor.statusChangedAt !== detailAnchor.createdAt
+      && detailAnchor.statusChangedAt !== detailAnchor.updatedAt
+    ) {
+      detailMeta.push(
+        <span key="status">状态更新于 <time dateTime={detailAnchor.statusChangedAt}>{formatAnchorTime(detailAnchor.statusChangedAt)}</time></span>,
+      );
+    }
+    if (detailAnchor.archivedAt) {
+      detailMeta.push(<span key="archived">已归档</span>);
+    }
+    if (detailAnchor.versionNo > 1) {
+      detailMeta.push(<span key="version">第 {detailAnchor.versionNo} 版</span>);
+    }
+    return (
+      <>
+        <div className="cadence-anchor-workspace cadence-detail-view">
+          <section className="cadence-anchor-reader cadence-detail-page" aria-labelledby="cadence-anchor-detail-title">
+            <header className="cadence-detail-bar">
+              <h2 id="cadence-anchor-detail-title" className="cadence-visually-hidden">
+                {detailAnchor.archivedAt ? '已归档的锚点' : '锚点详情'}
+              </h2>
+              <button
+                type="button"
+                className="cadence-reader-back"
+                onClick={() => setDetailAnchor(null)}
+              >
+                <ArrowLeftIcon size={15} />
+                <span>返回列表</span>
+              </button>
+              <div className="cadence-reader-actions">
+                <label className={'cadence-anchor-status-select cadence-reader-status ' + anchorStatusClass(detailAnchor.status)}>
+                  <span className="cadence-visually-hidden">状态</span>
+                  <select
+                    value={detailAnchor.status}
+                    onChange={(event) => void changeAnchorStatus(detailAnchor, event.target.value as AnchorStatus)}
+                    disabled={listLoading || deletingId !== null || statusBusyId !== null}
+                    aria-label="更改这个锚点的状态"
+                    aria-busy={statusBusyId === detailAnchor.id}
+                  >
+                    {ANCHOR_STATUSES.map((status) => (
+                      <option key={status} value={status}>{status}</option>
+                    ))}
+                  </select>
+                </label>
+                {detailAnchor.archivedAt ? (
+                  <button
+                    type="button"
+                    className="cadence-reader-edit"
+                    onClick={() => void restoreAnchorFromDetail()}
+                    disabled={archiveBusyId !== null}
+                  >
+                    {archiveBusyId === detailAnchor.id ? '正在恢复…' : '恢复到当前列表'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="cadence-reader-edit"
+                    onClick={() => openEdit(detailAnchor)}
+                  >
+                    <PencilIcon size={14} />
+                    <span>编辑</span>
+                  </button>
+                )}
+              </div>
+            </header>
+            {notice && (
+              <div className="cadence-alert cadence-alert-success cadence-reflection-notice" role="status">
+                <span>{notice}</span>
+              </div>
+            )}
+            {listError && (
+              <div className="cadence-alert cadence-reflection-error" role="alert">
+                <span>{listError}</span>
+              </div>
+            )}
+            <article className="cadence-detail-article">
+              <p className="cadence-reflection-detail-text">{detailAnchor.body}</p>
+            </article>
+            <footer className="cadence-detail-foot">
+              <div className="cadence-detail-meta" aria-label="锚点信息">{detailMeta}</div>
+              <div className="cadence-detail-source-row">
+                {detailAnchor.reflection ? (
+                  <span className="cadence-source-link-wrap">
+                    <button
+                      type="button"
+                      className="cadence-source-link"
+                      onClick={() => onViewReflection(detailAnchor.reflection!.id, Boolean(detailAnchor.reflection!.archivedAt))}
+                      aria-describedby="cadence-anchor-source-preview"
+                    >
+                      <ExternalLinkIcon size={12} />
+                      <span>来自耳语{detailAnchor.reflection.archivedAt ? '（已归档）' : ''}</span>
+                    </button>
+                    <span className="cadence-source-preview" id="cadence-anchor-source-preview" role="tooltip">
+                      <span className="cadence-source-preview-time">{formatAnchorTime(detailAnchor.reflection.createdAt)}</span>
+                      <span>{excerpt(detailAnchor.reflection.body, 180)}</span>
+                    </span>
+                  </span>
+                ) : (
+                  <span className="cadence-source-unbound">未关联耳语</span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="cadence-history-trigger"
+                onClick={openHistory}
+              >
+                <HistoryIcon size={13} />
+                <span>历史版本 ({detailAnchor.versionNo})</span>
+              </button>
+            </footer>
+          </section>
+        </div>
+        {historyOpen && (
+          <ReflectionDrawer
+            labelledBy="cadence-anchor-history-title"
+            width="editor"
+            onClose={() => setHistoryOpen(false)}
+          >
+            <section className="cadence-reflection-subpage cadence-history-sheet" aria-labelledby="cadence-anchor-history-title">
+              <header className="cadence-reflection-page-head">
+                <div>
+                  <h2 id="cadence-anchor-history-title">历史版本</h2>
+                </div>
+                <button
+                  type="button"
+                  className="cadence-reflection-drawer-close"
+                  aria-label="关闭历史版本"
+                  onClick={() => setHistoryOpen(false)}
+                >
+                  <CloseIcon size={18} />
+                </button>
+              </header>
+              <div className="cadence-history-sheet-body">
+                {historyLoading && <p className="cadence-reflection-inline-hint" role="status">正在读取历史版本…</p>}
+                {historyError && (
+                  <div className="cadence-alert cadence-reflection-error" role="alert">
+                    <span>{historyError}</span>
+                    <button
+                      type="button"
+                      className="cadence-button cadence-button-secondary cadence-button-compact"
+                      onClick={() => void loadHistory(detailAnchor.id)}
+                    >
+                      重新读取
+                    </button>
+                  </div>
+                )}
+                {!historyLoading && !historyError && history.length > 0 && (
+                  <ol className="cadence-anchor-version-list">
+                    {history.map((version) => (
+                      <li key={version.versionNo}>
+                        <article className={'cadence-anchor-version' + (version.current ? ' is-current' : '')}>
+                          <div className="cadence-anchor-version-head">
+                            <span>第 {version.versionNo} 版</span>
+                            {version.current && <span>当前</span>}
+                            <time dateTime={version.createdAt}>{formatAnchorTime(version.createdAt)}</time>
+                          </div>
+                          <p className="cadence-anchor-version-body">{version.body}</p>
+                        </article>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {!historyLoading && !historyError && history.length === 0 && (
+                  <p className="cadence-reflection-inline-hint">还没有历史版本。</p>
+                )}
+              </div>
+            </section>
+          </ReflectionDrawer>
+        )}
+        {renderDeleteDialog()}
+      </>
+    );
+  }
+
+  if (editor) {
+    return (
+      <>
+        <div className="cadence-anchor-workspace cadence-detail-view">
+          <section className="cadence-anchor-reader cadence-detail-page cadence-editor-page" aria-labelledby="cadence-anchor-editor-title">
+            <form className="cadence-editor-form" onSubmit={(event) => void saveAnchor(event)}>
+              <header className="cadence-detail-bar cadence-editor-bar">
+                <h2 id="cadence-anchor-editor-title" className="cadence-visually-hidden">
+                  {editor.mode === 'edit' ? '编辑锚点' : '写一个锚点'}
+                </h2>
+                <button
+                  type="button"
+                  className="cadence-reader-back"
+                  onClick={requestCloseEditor}
+                  disabled={saving || deletingId !== null}
+                >
+                  <ArrowLeftIcon size={15} />
+                  <span>{detailAnchor ? '返回详情' : '返回列表'}</span>
+                </button>
+                <div className="cadence-reader-actions">
+                  <button
+                    type="submit"
+                    className="cadence-reader-save"
+                    disabled={saving || deletingId !== null || !body.trim() || characterCount > MAX_ANCHOR_CHARS}
+                  >
+                    {saving ? '正在保存…' : editor.mode === 'edit' ? '保存修改' : '保存'}
+                  </button>
+                </div>
+              </header>
+              <div className="cadence-editor-main">
+                <label className="cadence-reflection-field cadence-anchor-body-field cadence-editor-writing-field" htmlFor="cadence-anchor-body">
+                  <span className="cadence-visually-hidden">锚点正文</span>
+                  <textarea
+                    id="cadence-anchor-body"
+                    value={body}
+                    rows={1}
+                    placeholder="写下一段锚点正文……"
+                    ref={writingAreaRef}
+                    onChange={(event) => setBody(event.target.value)}
+                    aria-describedby="cadence-anchor-count"
+                    autoFocus
+                  />
+                </label>
+                <p
+                  id="cadence-anchor-count"
+                  className={'cadence-reflection-count cadence-anchor-count' + (characterCount > MAX_ANCHOR_CHARS ? ' is-over' : '')}
+                >
+                  {characterCount} / {MAX_ANCHOR_CHARS} 字
+                </p>
+                {formError && <p className="cadence-alert" role="alert">{formError}</p>}
+                {discardConfirm && (
+                  <div className="cadence-reflection-discard" role="alertdialog" aria-label="确认放弃锚点修改">
+                    <p>放弃未保存的修改？</p>
+                    <div>
+                      <button
+                        type="button"
+                        className="cadence-button cadence-button-secondary cadence-button-compact"
+                        onClick={() => setDiscardConfirm(false)}
+                        autoFocus
+                      >
+                        继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        className="cadence-button cadence-button-quiet"
+                        onClick={closeEditor}
+                        disabled={saving || deletingId !== null}
+                      >
+                        放弃修改
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div className="cadence-editor-options">
+                  <label className="cadence-reflection-field cadence-anchor-bind-field" htmlFor="cadence-anchor-reflection">
+                    <span>所属耳语</span>
+                    <select
+                      id="cadence-anchor-reflection"
+                      value={editor.reflectionId ?? ''}
+                      onChange={(event) => changeBinding(event.target.value)}
+                      disabled={saving || deletingId !== null}
+                    >
+                      <option value="">不关联耳语</option>
+                      {reflections
+                        .filter((reflection) => !reflection.archivedAt || reflection.id === editor.reflectionId)
+                        .map((reflection) => (
+                          <option key={reflection.id} value={reflection.id}>
+                            {formatAnchorTime(reflection.createdAt)} · {excerpt(reflection.body, 42)}
+                            {reflection.archivedAt ? ' · 已归档' : ''}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  {editor.boundReflection ? (
+                    <div className="cadence-anchor-bound">
+                      <span>
+                        所属耳语 · {formatAnchorTime(editor.boundReflection.createdAt)}
+                        {editor.boundReflection.archivedAt && (
+                          <span className="cadence-archived-note">来源耳语已归档</span>
+                        )}
+                      </span>
+                      <p>{excerpt(editor.boundReflection.body, 160)}</p>
+                      <button
+                        type="button"
+                        className="cadence-button cadence-button-quiet cadence-button-compact"
+                        onClick={viewSourceFromEditor}
+                        disabled={saving || deletingId !== null || !editor.reflectionId}
+                      >
+                        查看这条耳语
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="cadence-anchor-bound is-unbound">
+                      <span>未关联耳语</span>
+                    </div>
+                  )}
+                  {rebindNote && <p className="cadence-anchor-rebind-note" role="note">{rebindNote}</p>}
+                </div>
+              </div>
+              {editor.mode === 'edit' && editor.original && (
+                <footer className="cadence-editor-foot">
+                  <button
+                    type="button"
+                    className="cadence-button cadence-button-danger-quiet cadence-reflection-delete-trigger"
+                    onClick={() => {
+                      setFormError('');
+                      setDiscardConfirm(false);
+                      setDeleteTarget(editor.original);
+                    }}
+                    disabled={saving || deletingId !== null}
+                  >
+                    删除这个锚点
+                  </button>
+                </footer>
+              )}
+            </form>
+          </section>
+        </div>
+        {renderDeleteDialog()}
+      </>
+    );
   }
 
   return (
     <>
       <div
         className="cadence-anchor-workspace"
-        aria-hidden={overlayOpen || undefined}
-        inert={overlayOpen ? true : undefined}
       >
-        {notice && !overlayOpen && (
+        {notice && (
           <div className="cadence-alert cadence-alert-success cadence-reflection-notice" role="status">
             <span>{notice}</span>
             {noticeUndo && (
@@ -659,29 +1067,6 @@ export function AnchorWorkspace({
           </div>
         )}
 
-        <div className="cadence-reflection-toolbar cadence-anchor-toolbar" role="group" aria-label="锚点工具栏">
-          <div className="cadence-reflection-toolbar-left">
-            <button
-              type="button"
-              className="cadence-reflection-tool-toggle"
-              aria-expanded={filtersOpen}
-              aria-controls="cadence-anchor-filters"
-              onClick={() => setFiltersOpen((open) => !open)}
-            >
-              筛选{filterCount > 0 ? ` · ${filterCount}` : ''}
-            </button>
-          </div>
-          <button
-            ref={writeButtonRef}
-            type="button"
-            className="cadence-button cadence-button-primary cadence-reflection-write"
-            onClick={openCreate}
-            disabled={listLoading}
-          >
-            写一个锚点
-          </button>
-        </div>
-
         {filtersOpen && (
           <div id="cadence-anchor-filters" className="cadence-anchor-filters-panel">
             <div className="cadence-reflection-filters" role="group" aria-label="按来源筛选锚点">
@@ -701,7 +1086,7 @@ export function AnchorWorkspace({
                 onClick={() => setOriginFilter(UNBOUND_FILTER)}
                 disabled={listLoading}
               >
-                <span className="cadence-reflection-chip-name">未关联反思</span>
+                <span className="cadence-reflection-chip-name">未关联耳语</span>
                 <span className="cadence-reflection-chip-count">{unboundCount}</span>
               </button>
               {sourceFilters.map((reflection) => (
@@ -712,7 +1097,7 @@ export function AnchorWorkspace({
                   aria-pressed={originFilter === reflection.id}
                   onClick={() => setOriginFilter(reflection.id)}
                   disabled={listLoading}
-                  title={`来源反思：${reflection.body}`}
+                  title={`来源耳语：${reflection.body}`}
                 >
                   <span className="cadence-reflection-chip-name">{excerpt(reflection.body, 16)}</span>
                   <span className="cadence-reflection-chip-count">
@@ -727,7 +1112,7 @@ export function AnchorWorkspace({
                   aria-pressed="true"
                   onClick={() => setOriginFilter('all')}
                 >
-                  <span className="cadence-reflection-chip-name">原来源反思</span>
+                  <span className="cadence-reflection-chip-name">原来源耳语</span>
                   <span className="cadence-reflection-chip-count">0</span>
                 </button>
               )}
@@ -793,15 +1178,12 @@ export function AnchorWorkspace({
               ))}
             </div>
           </div>
-          {filtersActive && (
+          {hasAnchorFilters && (
             <button
               type="button"
               className="cadence-button cadence-button-quiet cadence-button-compact cadence-clear-filters"
-              onClick={() => {
-                if (originFilter !== 'all') setOriginFilter('all');
-                setRange('all');
-                setStatusFilter('all');
-              }}
+              onClick={clearAnchorFilters}
+              disabled={listLoading}
             >
               清除筛选
             </button>
@@ -809,104 +1191,158 @@ export function AnchorWorkspace({
         </div>
           </div>
         )}
-        {archiveView === 'archived' && (
-          <p className="cadence-archive-view-note" role="note">已归档的锚点仍保留原文与历史，可随时恢复。</p>
+        {hasAnchorFilters && (
+          <div className="cadence-active-filters" aria-label="当前筛选">
+            {originFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOriginFilter('all');
+                  onClearSourceFilter?.();
+                }}
+              >
+                {originFilter === UNBOUND_FILTER
+                  ? '未关联耳语'
+                  : activeSourceReflection
+                    ? `来源 · ${excerpt(activeSourceReflection.body, 12)}`
+                    : '原来源耳语'} <span aria-hidden="true">×</span>
+              </button>
+            )}
+            {archiveView === 'archived' && (
+              <button type="button" onClick={() => void switchArchiveView('active')} disabled={listLoading}>
+                已归档 <span aria-hidden="true">×</span>
+              </button>
+            )}
+            {range !== 'all' && (
+              <button type="button" onClick={() => setRange('all')}>
+                {anchorRangeLabel} <span aria-hidden="true">×</span>
+              </button>
+            )}
+            {statusFilter !== 'all' && (
+              <button type="button" onClick={() => setStatusFilter('all')}>
+                {statusFilter} <span aria-hidden="true">×</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="cadence-active-filters-clear"
+              onClick={clearAnchorFilters}
+              disabled={listLoading}
+            >
+              清除
+            </button>
+          </div>
         )}
 
         <section className="cadence-reflection-timeline" aria-label="锚点列表" aria-busy={listLoading}>
           {visibleAnchors.length > 0 ? (
             <ol className="cadence-reflection-entries">
               {visibleAnchors.map((anchor) => (
-                <li
-                  key={anchor.id}
-                  ref={(node) => {
-                    if (node) cardRefs.current.set(anchor.id, node);
-                    else cardRefs.current.delete(anchor.id);
-                  }}
-                >
+                <li key={anchor.id}>
                   <article
-                    className={`cadence-reflection-entry cadence-anchor-card${locatedAnchorId === anchor.id ? ' is-located' : ''}${archiveView === 'archived' ? ' is-archived' : ''}`}
+                    className={`cadence-reflection-entry cadence-anchor-card${archiveView === 'archived' ? ' is-archived' : ''}`}
                     aria-labelledby={`cadence-anchor-${anchor.id}`}
                   >
-                    <h3 id={`cadence-anchor-${anchor.id}`} className="cadence-visually-hidden">锚点正文</h3>
-                    <p className="cadence-reflection-body">{anchor.body}</p>
-                    <div className="cadence-anchor-meta-row">
-                      <label className={`cadence-anchor-status-select ${anchorStatusClass(anchor.status)}`}>
+                    <div className="cadence-list-topline">
+                      <time className="cadence-list-time" dateTime={anchor.createdAt}>{formatAnchorTime(anchor.createdAt)}</time>
+                      <label className={`cadence-anchor-status-select cadence-anchor-list-status ${anchorStatusClass(anchor.status)}`}>
                         <span className="cadence-visually-hidden">状态</span>
                         <select
                           value={anchor.status}
                           onChange={(event) => void changeAnchorStatus(anchor, event.target.value as AnchorStatus)}
                           disabled={listLoading || deletingId !== null || statusBusyId !== null}
-                          aria-label={`更改锚点状态：${excerpt(anchor.body, 28)}`}
+                          aria-label={`更改这个锚点的状态：${excerpt(anchor.body, 24)}`}
                           aria-busy={statusBusyId === anchor.id}
                         >
-                          {ANCHOR_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}
+                          {ANCHOR_STATUSES.map((status) => (
+                            <option key={status} value={status}>{status}</option>
+                          ))}
                         </select>
                       </label>
-                      <span className="cadence-anchor-version">第 {anchor.versionNo} 版</span>
-                      {anchor.reflectionId !== null && anchor.reflection ? (
-                        <button
-                          type="button"
-                          className="cadence-anchor-source-inline"
-                          onClick={() => onViewReflection(anchor.reflectionId!, Boolean(anchor.reflection!.archivedAt))}
-                          disabled={listLoading || deletingId !== null}
-                          aria-label={`查看来源反思并定位锚点：${excerpt(anchor.reflection.body, 36)}`}
-                          title="查看来源反思并定位锚点"
-                        >
-                          <span className="cadence-anchor-source-text">{excerpt(anchor.reflection.body, 56)}</span>
-                          {anchor.reflection.archivedAt && <span className="cadence-archived-note">来源反思已归档</span>}
-                        </button>
-                      ) : (
-                        <span className="cadence-anchor-unbound">未关联反思</span>
-                      )}
-                    </div>
-                    <footer className="cadence-reflection-entry-foot">
-                      <p className="cadence-reflection-time">
-                        <time dateTime={anchor.createdAt}>{formatAnchorTime(anchor.createdAt)}</time>
-                        {anchor.statusChangedAt && <span> · 状态更新于 {formatAnchorTime(anchor.statusChangedAt)}</span>}
-                        {anchor.archivedAt && <span> · 归档于 {formatAnchorTime(anchor.archivedAt)}</span>}
-                      </p>
-                      <div className="cadence-anchor-card-actions cadence-reflection-card-actions">
-                        {archiveView === 'archived' ? (
+                      {anchor.reflectionId === null || !anchor.reflection ? (
+                        <span className="cadence-anchor-unbound">未关联耳语</span>
+                      ) : anchor.reflection.archivedAt ? (
+                        <span className="cadence-archived-note">来源已归档</span>
+                      ) : null}
+                      <details className="cadence-card-menu">
+                        <summary aria-label={`更多操作：${excerpt(anchor.body, 28)}`}>
+                          <MoreHorizontalIcon size={18} />
+                        </summary>
+                        <div className="cadence-overflow-menu" role="menu">
                           <button
                             type="button"
-                            className="cadence-button cadence-button-secondary cadence-button-compact"
-                            onClick={() => void restoreAnchorById(anchor.id)}
-                            disabled={listLoading || archiveBusyId !== null}
+                            role="menuitem"
+                            onClick={(event) => {
+                              event.currentTarget.closest('details')?.removeAttribute('open');
+                              openDetail(anchor);
+                            }}
+                            disabled={listLoading}
                           >
-                            {archiveBusyId === anchor.id ? '正在恢复…' : '恢复到当前列表'}
+                            查看详情
                           </button>
-                        ) : (
-                          <details className="cadence-card-menu">
-                            <summary aria-label={`更多操作：${excerpt(anchor.body, 28)}`}>···</summary>
-                            <div className="cadence-overflow-menu" role="menu">
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={(event) => {
-                                  event.currentTarget.closest('details')?.removeAttribute('open');
-                                  openEdit(anchor);
-                                }}
-                                disabled={listLoading || deletingId !== null}
-                              >
-                                编辑锚点
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={(event) => {
-                                  event.currentTarget.closest('details')?.removeAttribute('open');
-                                  void changeAnchorArchive(anchor, true);
-                                }}
-                                disabled={listLoading || archiveBusyId !== null}
-                              >
-                                {archiveBusyId === anchor.id ? '正在归档…' : '归档锚点'}
-                              </button>
-                            </div>
-                          </details>
-                        )}
-                      </div>
-                    </footer>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={(event) => {
+                              event.currentTarget.closest('details')?.removeAttribute('open');
+                              openEdit(anchor);
+                            }}
+                            disabled={listLoading || deletingId !== null}
+                          >
+                            编辑
+                          </button>
+                          {archiveView === 'archived' ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={(event) => {
+                                event.currentTarget.closest('details')?.removeAttribute('open');
+                                void restoreAnchorById(anchor.id);
+                              }}
+                              disabled={listLoading || archiveBusyId !== null}
+                            >
+                              {archiveBusyId === anchor.id ? '正在恢复…' : '恢复到当前列表'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={(event) => {
+                                event.currentTarget.closest('details')?.removeAttribute('open');
+                                void changeAnchorArchive(anchor, true);
+                              }}
+                              disabled={listLoading || archiveBusyId !== null}
+                            >
+                              {archiveBusyId === anchor.id ? '正在归档…' : '归档'}
+                            </button>
+                          )}
+                          {anchor.reflectionId !== null && anchor.reflection && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={(event) => {
+                                event.currentTarget.closest('details')?.removeAttribute('open');
+                                onViewReflection(anchor.reflectionId!, Boolean(anchor.reflection!.archivedAt));
+                              }}
+                              disabled={listLoading || deletingId !== null}
+                            >
+                              查看来源耳语
+                            </button>
+                           )}
+                        </div>
+                      </details>
+                    </div>
+                    <h3 id={`cadence-anchor-${anchor.id}`} className="cadence-list-item-label">
+                      <button
+                        type="button"
+                        className="cadence-list-open"
+                        aria-label={`查看详情：${listLabel(anchor.body)}`}
+                        onClick={() => openDetail(anchor)}
+                        disabled={listLoading}
+                      >
+                        {listLabel(anchor.body)}
+                      </button>
+                    </h3>
                   </article>
                 </li>
               ))}
@@ -915,248 +1351,17 @@ export function AnchorWorkspace({
             <div className="cadence-reflection-empty">
               <p>
                 {archiveView === 'archived'
-                  ? '还没有已归档的锚点。暂时放下的锚点会出现在这里，随时可以恢复。'
+                  ? '还没有已归档的锚点。'
                   : filtersActive
-                    ? '当前筛选下没有锚点。打开筛选清除条件，或写一个。'
-                    : '还没有锚点。可以写一个：绑定到哪条反思由你决定，也可以先不绑定。'}
+                    ? '当前筛选下没有锚点。'
+                    : '还没有锚点。'}
               </p>
             </div>
           ) : null}
         </section>
       </div>
 
-      {editor && (
-        <ReflectionDrawer
-          labelledBy="cadence-anchor-editor-title"
-          width="editor"
-          closeDisabled={saving || deletingId !== null}
-          onClose={requestCloseEditor}
-        >
-          <form className="cadence-reflection-drawer-form" onSubmit={(event) => void saveAnchor(event)}>
-            <header className="cadence-reflection-drawer-head">
-              <div>
-                <p className="cadence-eyebrow">{editor.mode === 'edit' ? '编辑锚点' : '新锚点'}</p>
-                <h2 id="cadence-anchor-editor-title">{editor.mode === 'edit' ? '编辑锚点' : '写一个锚点'}</h2>
-              </div>
-              <button
-                type="button"
-                className="cadence-reflection-drawer-close"
-                aria-label="关闭锚点抽屉"
-                onClick={requestCloseEditor}
-                disabled={saving || deletingId !== null}
-              >
-                ×
-              </button>
-            </header>
-            <div className="cadence-reflection-drawer-body">
-              <p className="cadence-reflection-lede">
-                锚点由你自己写。所属反思和正文都可以调整；每次改写正文会追加一版，旧版本只读保留。
-              </p>
-
-              <label className="cadence-reflection-field cadence-anchor-bind-field" htmlFor="cadence-anchor-reflection">
-                <span>所属反思</span>
-                <select
-                  id="cadence-anchor-reflection"
-                  value={editor.reflectionId ?? ''}
-                  onChange={(event) => changeBinding(event.target.value)}
-                  disabled={saving || deletingId !== null}
-                  autoFocus={editor.mode === 'create'}
-                >
-                  <option value="">不绑定反思（暂存）</option>
-                  {reflections
-                    .filter((reflection) => !reflection.archivedAt || reflection.id === editor.reflectionId)
-                    .map((reflection) => (
-                    <option key={reflection.id} value={reflection.id}>
-                      {formatAnchorTime(reflection.createdAt)} · {excerpt(reflection.body, 42)}{reflection.archivedAt ? ' · 已归档' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {editor.boundReflection ? (
-                <div className="cadence-anchor-bound">
-                  <span>
-                    当前所属反思 · {formatAnchorTime(editor.boundReflection.createdAt)}
-                    {editor.boundReflection.archivedAt && <span className="cadence-archived-note">来源反思已归档</span>}
-                  </span>
-                  <p>{excerpt(editor.boundReflection.body, 150)}</p>
-                  <button
-                    type="button"
-                    className="cadence-button cadence-button-quiet cadence-button-compact"
-                    onClick={viewSourceFromEditor}
-                    disabled={saving || deletingId !== null || !editor.reflectionId}
-                  >
-                    查看这条反思
-                  </button>
-                </div>
-              ) : (
-                <div className="cadence-anchor-bound is-unbound">
-                  <span>未关联反思</span>
-                  <p>未绑定时仍保留在这里，版本、状态和状态时间都不会丢，也可以被搜索和重新绑定。</p>
-                </div>
-              )}
-
-              {rebindNote && <p className="cadence-anchor-rebind-note" role="note">{rebindNote}</p>}
-              {editor.mode === 'edit' && bindingChanged && (
-                <p className="cadence-reflection-inline-hint">
-                  归属变化不会新增正文版本；只有改写正文，保存后才会新增版本。
-                </p>
-              )}
-
-              <label className="cadence-reflection-field cadence-anchor-body-field" htmlFor="cadence-anchor-body">
-                <span>{editor.mode === 'edit' ? '锚点正文（改写后会新增一个版本）' : '锚点正文'}</span>
-                <textarea
-                  id="cadence-anchor-body"
-                  value={body}
-                  rows={8}
-                  placeholder="例如：先做好眼前这一小步，不急着想完整。"
-                  onChange={(event) => setBody(event.target.value)}
-                  aria-describedby="cadence-anchor-count cadence-anchor-body-hint"
-                  autoFocus={editor.mode === 'edit'}
-                />
-              </label>
-              <p id="cadence-anchor-body-hint" className="cadence-reflection-inline-hint cadence-anchor-body-hint">
-                只保存你亲手写下的原文，不评分、不生成、不替你改写。
-              </p>
-              <p
-                id="cadence-anchor-count"
-                className={`cadence-reflection-count cadence-anchor-count${characterCount > MAX_ANCHOR_CHARS ? ' is-over' : ''}`}
-              >
-                {characterCount} / {MAX_ANCHOR_CHARS} 字
-              </p>
-
-              {editor.mode === 'edit' && (
-                <section className="cadence-anchor-versions" aria-label="锚点版本历史">
-                  <div className="cadence-anchor-versions-head">
-                    <h3>版本历史</h3>
-                    {!historyLoading && !historyError && <span>共 {history.length} 版 · 新的在上</span>}
-                  </div>
-                  <p className="cadence-reflection-inline-hint">每次改写正文都会新增一版。下面的旧版本和当时的时间都只读，不能覆盖；改归属不会增加版本。</p>
-                  {historyLoading && <p className="cadence-reflection-inline-hint" role="status">正在读取版本历史…</p>}
-                  {historyError && (
-                    <div className="cadence-alert cadence-reflection-error" role="alert">
-                      <span>{historyError}</span>
-                      <button
-                        type="button"
-                        className="cadence-button cadence-button-secondary cadence-button-compact"
-                        onClick={() => { if (editor.id) void loadHistory(editor.id); }}
-                      >
-                        重新读取版本
-                      </button>
-                    </div>
-                  )}
-                  {!historyLoading && !historyError && history.length > 0 && (
-                    <ol className="cadence-anchor-version-list">
-                      {history.map((version) => (
-                        <li key={version.versionNo}>
-                          <article className={`cadence-anchor-version${version.current ? ' is-current' : ''}`}>
-                            <div className="cadence-anchor-version-head">
-                              <strong>第 {version.versionNo} 版</strong>
-                              <span className="cadence-anchor-version-badge">{version.current ? '当前版本' : '历史 · 只读'}</span>
-                              <time dateTime={version.createdAt}>{formatAnchorTime(version.createdAt)}</time>
-                            </div>
-                            <p className="cadence-anchor-version-body">{version.body}</p>
-                          </article>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </section>
-              )}
-
-              {formError && <p className="cadence-alert" role="alert">{formError}</p>}
-              {discardConfirm && (
-                <div className="cadence-reflection-discard" role="alertdialog" aria-label="确认放弃锚点修改">
-                  <p>有尚未保存的修改。放弃后会丢失这次输入，已有的锚点版本和归属不会被改动。</p>
-                  <div>
-                    <button
-                      type="button"
-                      className="cadence-button cadence-button-secondary cadence-button-compact"
-                      onClick={() => setDiscardConfirm(false)}
-                      autoFocus
-                    >
-                      继续编辑
-                    </button>
-                    <button
-                      type="button"
-                      className="cadence-button cadence-button-quiet"
-                      onClick={closeEditor}
-                    >
-                      放弃并关闭
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-            <footer className="cadence-reflection-drawer-foot cadence-reflection-editor-foot">
-              {deleteConfirmOpen && (
-                <div className="cadence-reflection-delete-confirm cadence-reflection-editor-delete" role="alertdialog" aria-label="确认删除锚点">
-                  <p>
-                    确定删除这个锚点？它的全部 {editor.versionNo ?? history.length} 个版本（含历史）都会永久删除，无法找回。
-                    {editor.boundReflection ? ' 所属反思的原文不会被删除。' : ' 它目前未关联任何反思。'}
-                  </p>
-                  <div>
-                    <button
-                      type="button"
-                      className="cadence-button cadence-button-danger cadence-button-compact"
-                      onClick={() => void deleteAnchor()}
-                      disabled={deletingId !== null || saving}
-                    >
-                      {deletingId !== null ? '正在删除…' : '确认删除锚点'}
-                    </button>
-                    <button
-                      type="button"
-                      className="cadence-button cadence-button-quiet"
-                      onClick={() => setDeleteConfirmOpen(false)}
-                      disabled={deletingId !== null || saving}
-                      autoFocus
-                    >
-                      取消
-                    </button>
-                  </div>
-                </div>
-              )}
-              <div className="cadence-reflection-editor-foot-row">
-                {editor.mode === 'edit' && (
-                  <button
-                    type="button"
-                    className="cadence-button cadence-button-danger-quiet cadence-reflection-delete-trigger"
-                    onClick={() => {
-                      setDeleteConfirmOpen(true);
-                      setDiscardConfirm(false);
-                      setFormError('');
-                    }}
-                    disabled={saving || deletingId !== null || deleteConfirmOpen}
-                  >
-                    删除这个锚点
-                  </button>
-                )}
-                <div className="cadence-reflection-editor-foot-actions">
-                  <button
-                    type="button"
-                    className="cadence-button cadence-button-secondary"
-                    onClick={requestCloseEditor}
-                    disabled={saving || deletingId !== null}
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="submit"
-                    className="cadence-button cadence-button-primary"
-                    disabled={saving || deletingId !== null || deleteConfirmOpen || !body.trim() || characterCount > MAX_ANCHOR_CHARS}
-                  >
-                    {saving
-                      ? '正在保存…'
-                      : editor.mode === 'edit'
-                        ? '保存修改'
-                        : '创建锚点'}
-                  </button>
-                </div>
-              </div>
-            </footer>
-          </form>
-        </ReflectionDrawer>
-      )}
+      {renderDeleteDialog()}
     </>
   );
 }

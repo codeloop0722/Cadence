@@ -260,3 +260,54 @@ test('P4 overview: 7d and 30d windows use created_at plus last status-change tim
     archived: { reflections: 0, anchors: 0 },
   });
 });
+
+test('tracking: active anchors follow manual status changes, with no separate title columns', async (t) => {
+  const { dataDir, runtime, token } = await setupWorkspace(t, '锚点现状验收');
+  assert.equal((await api(runtime, null, 'GET', '/tracking')).status, 401);
+
+  const empty = ok(await api(runtime, token, 'GET', '/tracking?range=all'));
+  assert.equal(empty.summary.activeAnchors, 0);
+  assert.deepEqual(empty.anchors, []);
+  assert.equal(Object.hasOwn(empty, 'events'), false);
+
+  const reflection = await createReflection(runtime, token, '第一行就是标题\n下面保留正文。');
+  assert.equal(reflection.body, '第一行就是标题\n下面保留正文。');
+  assert.equal(Object.hasOwn(reflection, 'title'), false);
+  assert.equal(Object.hasOwn(reflection, 'summary'), false);
+  const first = await createBoundAnchor(runtime, token, reflection.id, '每天走一小段路\n不追求一次做到。');
+  const second = await createUnboundAnchor(runtime, token, '睡前把手机放远一点');
+  assert.equal(Object.hasOwn(first, 'title'), false);
+  assert.equal(Object.hasOwn(first, 'summary'), false);
+
+  await changeStatus(runtime, token, first.id, '验证中');
+  await changeStatus(runtime, token, first.id, '已确认');
+  await changeStatus(runtime, token, second.id, '已放弃');
+
+  for (const range of ['all', '7d']) {
+    const tracking = ok(await api(runtime, token, 'GET', `/tracking?range=${range}`));
+    assert.equal(tracking.summary.activeAnchors, 2);
+    assert.deepEqual(tracking.summary.statuses, { 未验证: 0, 验证中: 0, 已确认: 1, 已放弃: 1 });
+    assert.equal(tracking.summary.statusChangedInRange, 2);
+    assert.equal(tracking.anchors.length, 2);
+    assert.equal(tracking.anchors.find((anchor) => anchor.id === first.id).reflection.body, reflection.body);
+    assert.equal(Object.hasOwn(tracking, 'events'), false);
+  }
+
+  const firstDetail = ok(await api(runtime, token, 'GET', `/anchors/${first.id}`));
+  assert.equal(Object.hasOwn(firstDetail, 'statusEvents'), false);
+  const secondDetail = ok(await api(runtime, token, 'GET', `/anchors/${second.id}`));
+  assert.equal(Object.hasOwn(secondDetail, 'statusEvents'), false);
+
+  const db = new DatabaseSync(path.join(dataDir, 'modules', 'reflection.db'), { readOnly: true });
+  try {
+    const columns = db.prepare('PRAGMA table_info(reflections)').all().map((row) => row.name);
+    assert.equal(columns.includes('title'), false);
+    assert.equal(columns.includes('summary'), false);
+    const statusEventsTable = db.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'anchor_status_events'",
+    ).get();
+    assert.equal(statusEventsTable, undefined);
+  } finally {
+    db.close();
+  }
+});

@@ -316,7 +316,7 @@ test('P5 compatibility: an old backup upgrades through 005 with old content acti
   try {
     assert.deepEqual(
       migratedCore.prepare('SELECT version FROM module_migrations WHERE module_id = ? ORDER BY version').all('reflection').map((r) => r.version),
-      [1, 2, 3, 4, 5],
+      [1, 2, 3, 4, 5, 6, 7, 8],
     );
   } finally {
     migratedCore.close();

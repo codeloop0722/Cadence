@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { ApiError, apiRequest } from '../../../packages/web-client/src/api';
+import { formatCadenceDate } from '../../../packages/web-client/src/format-date';
 import { ANCHOR_STATUSES, AnchorStatus, anchorStatusClass } from './reflection-status';
+import { ChevronDownIcon } from './ui-icons';
 
 interface ReflectionOverviewProps {
   apiBase: string;
@@ -9,24 +11,30 @@ interface ReflectionOverviewProps {
 
 type OverviewRange = 'all' | '7d' | '30d';
 
-interface ReflectionOverviewData {
+interface TrackingAnchor {
+  id: string;
+  reflectionId: string | null;
+  body: string;
+  versionNo: number;
+  createdAt: string;
+  status: AnchorStatus;
+  statusChangedAt: string | null;
+  reflection: {
+    id: string;
+    body: string;
+    archivedAt: string | null;
+  } | null;
+}
+
+interface ReflectionTrackingData {
   range: OverviewRange;
   since: string | null;
-  current: {
-    reflections: number;
-    anchors: number;
-    unboundAnchors: number;
+  summary: {
+    activeAnchors: number;
     statuses: Record<AnchorStatus, number>;
+    statusChangedInRange: number;
   };
-  period: {
-    newReflections: number;
-    newAnchors: number;
-    statusChangedAnchors: number;
-  };
-  archived: {
-    reflections: number;
-    anchors: number;
-  };
+  anchors: TrackingAnchor[];
 }
 
 const REFLECTION_API = '/api/v1/m/reflection';
@@ -43,23 +51,29 @@ const RANGE_NAMES: Record<OverviewRange, string> = {
 
 function messageOf(caught: unknown): string {
   if (caught instanceof ApiError || caught instanceof Error) return caught.message;
-  return '暂时没能读到概览，请稍后再试。';
+  return '暂时没能读到锚点现状，请稍后再试。';
+}
+
+function excerpt(value: string, length: number): string {
+  const singleLine = value.replace(/\s+/g, ' ').trim();
+  return singleLine.length > length ? `${singleLine.slice(0, length)}…` : singleLine;
 }
 
 export function ReflectionOverview({ apiBase, token }: ReflectionOverviewProps) {
   const [range, setRange] = React.useState<OverviewRange>('all');
-  const [data, setData] = React.useState<ReflectionOverviewData | null>(null);
+  const [data, setData] = React.useState<ReflectionTrackingData | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
   const [reloadNonce, setReloadNonce] = React.useState(0);
+  const [rangesOpen, setRangesOpen] = React.useState(false);
 
   React.useEffect(() => {
     let active = true;
     setLoading(true);
     setError('');
-    apiRequest<ReflectionOverviewData>(
+    apiRequest<ReflectionTrackingData>(
       apiBase,
-      `${REFLECTION_API}/overview?range=${range}`,
+      `${REFLECTION_API}/tracking?range=${range}`,
       { token },
     )
       .then((result) => {
@@ -79,21 +93,39 @@ export function ReflectionOverview({ apiBase, token }: ReflectionOverviewProps) 
   const visible = data && data.range === range ? data : null;
 
   return (
-    <section className="cadence-overview cadence-overview-quiet" aria-labelledby="cadence-overview-title" aria-busy={loading}>
-      <header className="cadence-overview-head">
-        <h2 id="cadence-overview-title" className="cadence-visually-hidden">概览</h2>
-        <div className="cadence-overview-ranges" role="group" aria-label="时间范围">
-          {RANGE_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className={range === option.value ? 'is-active' : ''}
-              aria-pressed={range === option.value}
-              onClick={() => setRange(option.value)}
-            >
-              {option.label}
-            </button>
-          ))}
+    <section className="cadence-overview cadence-tracking" aria-labelledby="cadence-overview-title" aria-busy={loading}>
+      <header className="cadence-overview-head cadence-tracking-head">
+        <h2 id="cadence-overview-title">锚点追踪</h2>
+        <div className="cadence-overview-range-picker">
+          <button
+            type="button"
+            className="cadence-overview-range-toggle"
+            aria-label="选择锚点追踪时间范围"
+            aria-expanded={rangesOpen}
+            aria-controls="cadence-overview-ranges"
+            onClick={() => setRangesOpen((open) => !open)}
+          >
+            <span>{RANGE_NAMES[range]}</span>
+            <ChevronDownIcon size={14} />
+          </button>
+          {rangesOpen && (
+            <div id="cadence-overview-ranges" className="cadence-segmented cadence-overview-range-options" role="group" aria-label="时间范围">
+              {RANGE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={range === option.value ? 'is-active' : ''}
+                  aria-pressed={range === option.value}
+                  onClick={() => {
+                    setRange(option.value);
+                    setRangesOpen(false);
+                  }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </header>
 
@@ -112,65 +144,51 @@ export function ReflectionOverview({ apiBase, token }: ReflectionOverviewProps) 
       )}
 
       {!visible && loading && (
-        <p className="cadence-overview-loading" role="status">正在读取概览…</p>
+        <p className="cadence-overview-loading" role="status">正在读取锚点现状…</p>
       )}
 
       {visible && (
         <>
-          <div className="cadence-overview-grid">
-            <section className="cadence-overview-section cadence-overview-records" aria-labelledby="cadence-overview-records-title">
-              <h3 id="cadence-overview-records-title">记录与关联</h3>
-              <dl className="cadence-overview-metrics">
-                <div className="cadence-overview-metric">
-                  <dt>反思总数</dt>
-                  <dd>{visible.current.reflections}<span>条</span></dd>
-                </div>
-                <div className="cadence-overview-metric">
-                  <dt>锚点总数</dt>
-                  <dd>{visible.current.anchors}<span>条</span></dd>
-                </div>
-                <div className="cadence-overview-metric">
-                  <dt>未关联反思的锚点</dt>
-                  <dd>{visible.current.unboundAnchors}<span>条</span></dd>
-                </div>
-              </dl>
-              <p className="cadence-overview-archived">
-                <span>已归档</span>
-                <strong>{visible.archived.reflections} 条反思</strong>
-                <strong>{visible.archived.anchors} 条锚点</strong>
-              </p>
-            </section>
+          <p className="cadence-tracking-lead">
+            <strong>{visible.summary.activeAnchors}</strong> 个进行中的锚点
+            <span aria-hidden="true"> · </span>
+            <strong>{visible.summary.statusChangedInRange}</strong> 个锚点状态有更新
+          </p>
 
-            <section className="cadence-overview-section cadence-overview-status" aria-labelledby="cadence-overview-status-title">
-              <h3 id="cadence-overview-status-title">锚点当前状态</h3>
-              <ul className="cadence-overview-status-list">
-                {ANCHOR_STATUSES.map((status) => (
-                  <li key={status}>
-                    <span className={`cadence-status-badge ${anchorStatusClass(status)}`}>{status}</span>
-                    <strong>{visible.current.statuses[status]}</strong>
-                  </li>
-                ))}
-              </ul>
-            </section>
+          <div className="cadence-tracking-board" aria-label="锚点当前状态">
+            {ANCHOR_STATUSES.map((status) => {
+              const anchors = visible.anchors.filter((anchor) => anchor.status === status);
+              return (
+                <section
+                  key={status}
+                  className={`cadence-tracking-column ${anchorStatusClass(status)}`}
+                  aria-labelledby={`cadence-tracking-${status}`}
+                >
+                  <header className="cadence-tracking-column-head">
+                    <h3 id={`cadence-tracking-${status}`}>{status}</h3>
+                    <strong>{visible.summary.statuses[status]}</strong>
+                  </header>
+                  {anchors.length > 0 ? (
+                    <ul className="cadence-tracking-anchor-list">
+                      {anchors.map((anchor) => (
+                        <li key={anchor.id}>
+                          <p className="cadence-tracking-anchor-text">{excerpt(anchor.body, 76)}</p>
+                          <div className="cadence-tracking-anchor-meta">
+                            <time dateTime={anchor.statusChangedAt ?? anchor.createdAt}>
+                              {formatCadenceDate(anchor.statusChangedAt ?? anchor.createdAt)}
+                            </time>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="cadence-tracking-empty">这里还空着。</p>
+                  )}
+                </section>
+              );
+            })}
           </div>
 
-          <section className="cadence-overview-section cadence-overview-period" aria-labelledby="cadence-overview-period-title">
-            <h3 id="cadence-overview-period-title">周期小结 · {RANGE_NAMES[visible.range]}</h3>
-            <dl className="cadence-overview-period-list">
-              <div>
-                <dt>新增反思</dt>
-                <dd>{visible.period.newReflections}<span>条</span></dd>
-              </div>
-              <div>
-                <dt>新增锚点</dt>
-                <dd>{visible.period.newAnchors}<span>条</span></dd>
-              </div>
-              <div>
-                <dt>最近有状态修改的锚点</dt>
-                <dd>{visible.period.statusChangedAnchors}<span>条</span></dd>
-              </div>
-            </dl>
-          </section>
         </>
       )}
     </section>

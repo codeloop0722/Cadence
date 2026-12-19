@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { formatCadenceDate } from '../../../packages/web-client/src/format-date';
 import { apiRequest } from '../../../packages/web-client/src/api';
 import {
   ANCHOR_STATUSES,
@@ -8,6 +9,7 @@ import {
   anchorStatusClass,
   withinReviewRange,
 } from './reflection-status';
+import { ArrowLeftIcon, SlidersHorizontalIcon } from './ui-icons';
 
 const REFLECTION_API = '/api/v1/m/reflection';
 
@@ -45,16 +47,7 @@ function messageOf(caught: unknown): string {
 }
 
 function formatReviewTime(value: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  return formatCadenceDate(value);
 }
 
 function byOldestFirst(left: { createdAt: string; id: string }, right: { createdAt: string; id: string }): number {
@@ -75,6 +68,7 @@ export function ReflectionReview({ apiBase, token, onClose }: ReflectionReviewPr
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
   const [reloadNonce, setReloadNonce] = React.useState(0);
+  const [filtersOpen, setFiltersOpen] = React.useState(false);
   const tokenRef = token;
 
   React.useEffect(() => {
@@ -128,29 +122,44 @@ export function ReflectionReview({ apiBase, token, onClose }: ReflectionReviewPr
     [anchors, range, status],
   );
   const visibleCount = object === 'reflections' ? visibleReflections.length : visibleAnchors.length;
+  const rangeLabel = REVIEW_RANGES.find((option) => option.value === range)?.label ?? '';
+  const statusActive = object === 'anchors' && status !== 'all';
+  const filtersActive = object !== 'reflections' || range !== 'all' || statusActive;
+
+  function clearReviewFilters() {
+    setObject('reflections');
+    setRange('all');
+    setStatus('all');
+  }
 
   return (
-    <div className="cadence-reflection-drawer-shell cadence-review">
-      <header className="cadence-reflection-drawer-head">
-        <div>
-          <p className="cadence-eyebrow">手动回顾</p>
-          <h2 id="cadence-review-title">回顾</h2>
-        </div>
+    <section className="cadence-review cadence-review-page" aria-labelledby="cadence-review-title">
+      <header className="cadence-detail-bar">
+        <h2 id="cadence-review-title" className="cadence-visually-hidden">回顾</h2>
         <button
           type="button"
-          className="cadence-reflection-drawer-close"
-          aria-label="关闭回顾"
+          className="cadence-reader-back"
           onClick={onClose}
         >
-          ×
+          <ArrowLeftIcon size={15} />
+          <span>返回列表</span>
         </button>
       </header>
-      <div className="cadence-reflection-drawer-body cadence-review-body">
-        <p className="cadence-reflection-lede cadence-review-lede">
-          自己选一个范围，慢慢读原文。是否继续、要不要改变，都由你决定。
-        </p>
-
-        <div className="cadence-review-controls">
+      <div className="cadence-review-body">
+        <div className="cadence-review-toolbar">
+          <button
+            type="button"
+            className="cadence-reflection-tool-toggle"
+            aria-expanded={filtersOpen}
+            aria-controls="cadence-review-filters"
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <SlidersHorizontalIcon size={14} />
+            <span>筛选</span>
+          </button>
+        </div>
+        {filtersOpen && (
+        <div id="cadence-review-filters" className="cadence-review-controls">
           <div className="cadence-review-control" role="group" aria-label="回顾对象">
             <span>看什么</span>
             <div className="cadence-review-segments">
@@ -160,7 +169,7 @@ export function ReflectionReview({ apiBase, token, onClose }: ReflectionReviewPr
                 aria-pressed={object === 'reflections'}
                 onClick={() => setObject('reflections')}
               >
-                反思
+                耳语
               </button>
               <button
                 type="button"
@@ -215,6 +224,29 @@ export function ReflectionReview({ apiBase, token, onClose }: ReflectionReviewPr
             </div>
           )}
         </div>
+        )}
+        {filtersActive && (
+          <div className="cadence-active-filters" aria-label="当前筛选">
+            {object !== 'reflections' && (
+              <button type="button" onClick={() => setObject('reflections')}>
+                锚点 <span aria-hidden="true">×</span>
+              </button>
+            )}
+            {range !== 'all' && (
+              <button type="button" onClick={() => setRange('all')}>
+                {rangeLabel} <span aria-hidden="true">×</span>
+              </button>
+            )}
+            {statusActive && (
+              <button type="button" onClick={() => setStatus('all')}>
+                {status} <span aria-hidden="true">×</span>
+              </button>
+            )}
+            <button type="button" className="cadence-active-filters-clear" onClick={clearReviewFilters}>
+              清除
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="cadence-alert cadence-reflection-error" role="alert">
@@ -233,13 +265,9 @@ export function ReflectionReview({ apiBase, token, onClose }: ReflectionReviewPr
 
         {loaded && (
           <section className="cadence-review-results" aria-label="回顾记录" aria-busy={loading}>
-            <p className="cadence-review-count" role="status">
-              {object === 'reflections' ? '反思' : '锚点'} · {visibleCount} 条
-              <span>按写下时间从早到晚</span>
-            </p>
             {visibleCount === 0 ? (
               <p className="cadence-review-empty">
-                {range === 'all' ? '这个范围里还没有可以回顾的记录。' : '这个时间范围里没有写下或创建的内容，可以换一个范围。'}
+                {range === 'all' ? '还没有可以回顾的记录。' : '这个时间范围内没有记录。'}
               </p>
             ) : object === 'reflections' ? (
               <ol className="cadence-review-list">
@@ -247,7 +275,6 @@ export function ReflectionReview({ apiBase, token, onClose }: ReflectionReviewPr
                   <li key={entry.id}>
                     <article className="cadence-review-item">
                       <header className="cadence-review-item-head">
-                        <span>反思</span>
                         <time dateTime={entry.createdAt}>{formatReviewTime(entry.createdAt)}</time>
                       </header>
                       <p className="cadence-review-text">{entry.body}</p>
@@ -261,19 +288,11 @@ export function ReflectionReview({ apiBase, token, onClose }: ReflectionReviewPr
                   <li key={anchor.id}>
                     <article className="cadence-review-item">
                       <header className="cadence-review-item-head">
-                        <span>锚点</span>
-                        <span className={`cadence-status-badge ${anchorStatusClass(anchor.status)}`}>{anchor.status}</span>
                         <time dateTime={anchor.createdAt}>{formatReviewTime(anchor.createdAt)}</time>
+                        <span className={`cadence-status-badge ${anchorStatusClass(anchor.status)}`}>{anchor.status}</span>
+                        {anchor.reflection?.archivedAt && <span className="cadence-archived-note">来源已归档</span>}
                       </header>
                       <p className="cadence-review-text">{anchor.body}</p>
-                      <footer className="cadence-review-item-foot">
-                        <span>
-                          {anchor.statusChangedAt
-                            ? `状态最近修改于 ${formatReviewTime(anchor.statusChangedAt)}`
-                            : '状态还没有手动修改过'}
-                        </span>
-                        {anchor.reflection?.archivedAt && <span className="cadence-archived-note">来源反思已归档</span>}
-                      </footer>
                     </article>
                   </li>
                 ))}
@@ -282,6 +301,6 @@ export function ReflectionReview({ apiBase, token, onClose }: ReflectionReviewPr
           </section>
         )}
       </div>
-    </div>
+    </section>
   );
 }

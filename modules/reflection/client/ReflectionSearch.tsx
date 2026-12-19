@@ -1,6 +1,8 @@
 import * as React from 'react';
+import { formatCadenceDate } from '../../../packages/web-client/src/format-date';
 import { apiRequest } from '../../../packages/web-client/src/api';
 import { AnchorStatus, anchorStatusClass } from './reflection-status';
+import { SearchIcon } from './ui-icons';
 
 const REFLECTION_API = '/api/v1/m/reflection';
 const MAX_QUERY_CHARS = 200;
@@ -37,16 +39,7 @@ function messageOf(error: unknown): string {
 }
 
 function formatSearchTime(value: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  return formatCadenceDate(value);
 }
 
 /** Mark only the literal occurrence; never turn a search term into HTML. */
@@ -186,7 +179,8 @@ export function ReflectionSearch({
             setExpanded(!expanded);
           }}
         >
-          {expanded ? '收起搜索' : '搜索'}
+          {!expanded && <SearchIcon size={14} />}
+          <span>{expanded ? '收起搜索' : '搜索'}</span>
         </button>
       )}
       {visible && (
@@ -194,11 +188,11 @@ export function ReflectionSearch({
           ref={panelRef}
           id="cadence-reflection-search-panel"
           className="cadence-reflection-search"
-          aria-label="搜索反思和锚点"
+          aria-label="搜索耳语和锚点"
         >
           <form role="search" onSubmit={(event) => void runSearch(event)}>
             <label htmlFor="cadence-reflection-search-input" className="cadence-visually-hidden">
-              搜索反思和锚点
+              搜索耳语和锚点
             </label>
             <div className="cadence-reflection-search-row">
               <input
@@ -206,7 +200,7 @@ export function ReflectionSearch({
                 id="cadence-reflection-search-input"
                 type="search"
                 value={input}
-                placeholder="搜索反思和锚点"
+                placeholder="搜索耳语和锚点"
                 autoComplete="off"
                 onChange={(event) => setInput(event.target.value)}
                 disabled={!tokenRef}
@@ -216,7 +210,8 @@ export function ReflectionSearch({
                 className="cadence-button cadence-button-secondary cadence-button-compact"
                 disabled={loading || !trimmed || !tokenRef}
               >
-                {loading ? '正在搜索…' : '搜索'}
+                <SearchIcon size={14} />
+                <span>{loading ? '正在搜索…' : '搜索'}</span>
               </button>
               {(input || response || error) && (
                 <button
@@ -229,14 +224,13 @@ export function ReflectionSearch({
               )}
             </div>
           </form>
-          <p className="cadence-reflection-search-scope">搜索当前正文与锚点当前版本，不含已归档内容。</p>
 
           {error && <p className="cadence-alert cadence-reflection-error" role="alert">{error}</p>}
           {response && (
             <div className="cadence-reflection-search-results" role="region" aria-label="搜索结果" aria-live="polite">
               <div className="cadence-reflection-search-summary">
                 <span>
-                  {response.query ? `“${response.query}” · ${response.results.length} 条结果` : '没有输入搜索词。'}
+                  {response.query ? `“${response.query}”` : '没有输入搜索词。'}
                 </span>
               </div>
               {response.results.length > 0 ? (
@@ -247,26 +241,22 @@ export function ReflectionSearch({
                         type="button"
                         className="cadence-reflection-search-result"
                         onClick={() => openResult(result)}
-                        aria-label={`${result.kind === 'anchor' ? `打开锚点：${result.snippet}` : `定位反思：${result.snippet}`}`}
+                        aria-label={`${result.kind === 'anchor' ? `打开锚点：${result.snippet}` : `定位耳语：${result.snippet}`}`}
                       >
                         <span className="cadence-reflection-search-result-head">
-                          <strong>{result.kind === 'anchor' ? '锚点' : '反思'}</strong>
+                          <strong>{result.kind === 'anchor' ? '锚点' : '耳语'}</strong>
                           {result.kind === 'anchor' && (
                             <>
-                              <span>第 {result.versionNo} 版</span>
                               {result.status && (
                                 <span className={`cadence-status-badge ${anchorStatusClass(result.status)}`}>{result.status}</span>
                               )}
-                              {result.sourceArchived && <span className="cadence-archived-note">来源反思已归档</span>}
+                              {result.sourceArchived && <span className="cadence-archived-note">来源已归档</span>}
                             </>
                           )}
                           <time dateTime={result.updatedAt}>{formatSearchTime(result.updatedAt)}</time>
                         </span>
                         <span className="cadence-reflection-search-snippet">
                           {markedSnippet(result.snippet, response.query)}
-                        </span>
-                        <span className="cadence-reflection-search-action">
-                          {result.kind === 'anchor' ? '打开这个锚点 →' : '在反思列表里定位 →'}
                         </span>
                       </button>
                     </li>

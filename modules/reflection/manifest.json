@@ -1,7 +1,7 @@
 {
   "id": "reflection",
-  "name": "反思",
-  "version": "1.4.0",
+  "name": "耳语",
+  "version": "1.7.0",
   "core": "^1.0.0",
   "apiPrefix": "/api/v1/m/reflection",
   "dataFile": "modules/reflection.db",
@@ -10,7 +10,10 @@
     "002_anchors.sql",
     "003_anchor_status_search.sql",
     "004_anchor_unbound.sql",
-    "005_archive.sql"
+    "005_archive.sql",
+    "006_reading_and_tracking.sql",
+    "007_drop_reading_labels.sql",
+    "008_drop_anchor_status_events.sql"
   ],
   "server": "server/index.js",
   "client": "client/index.js",

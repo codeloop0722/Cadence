@@ -200,7 +200,7 @@ function downgradeReflectionToP3(dataDir) {
   const core = new DatabaseSync(path.join(dataDir, 'core.db'));
   try {
     core.exec('BEGIN IMMEDIATE');
-    core.prepare("DELETE FROM module_migrations WHERE module_id='reflection' AND version IN (4, 5)").run();
+    core.prepare("DELETE FROM module_migrations WHERE module_id='reflection' AND version IN (4, 5, 6, 7, 8)").run();
     core.prepare("UPDATE modules SET state='disabled' WHERE id='reflection'").run();
     core.exec('COMMIT');
   } catch (error) {
@@ -310,6 +310,9 @@ test('P3.5 migration + P3 backup: 004/005 upgrades keep all anchor history, stat
       { version: 3, filename: '003_anchor_status_search.sql' },
       { version: 4, filename: '004_anchor_unbound.sql' },
       { version: 5, filename: '005_archive.sql' },
+      { version: 6, filename: '006_reading_and_tracking.sql' },
+      { version: 7, filename: '007_drop_reading_labels.sql' },
+      { version: 8, filename: '008_drop_anchor_status_events.sql' },
     ],
   );
   coreAfter.close();

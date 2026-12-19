@@ -46,7 +46,7 @@ function normalizeBody(value) {
     problem(
       400,
       'REFLECTION_BODY_INVALID',
-      `反思正文不能为空，且最多 ${MAX_BODY_CHARS} 个字符。`,
+      `耳语正文不能为空，且最多 ${MAX_BODY_CHARS} 个字符。`,
     );
   }
   // Store what the user wrote, including line breaks and leading indentation.
@@ -554,7 +554,7 @@ export function register(ctx) {
 
   function requireReflection(userId, id) {
     const row = reflectionById.get(id, userId);
-    if (!row) problem(404, 'REFLECTION_NOT_FOUND', '这条反思不存在，或不属于当前账号。');
+    if (!row) problem(404, 'REFLECTION_NOT_FOUND', '这条耳语不存在，或不属于当前账号。');
     return row;
   }
 
@@ -598,7 +598,7 @@ export function register(ctx) {
       problem(
         400,
         'REFLECTION_DIMENSIONS_TOO_MANY',
-        `一条反思最多关联 ${MAX_REFLECTION_LINKS} 个维度。`,
+        `一条耳语最多关联 ${MAX_REFLECTION_LINKS} 个维度。`,
       );
     }
     return [...selected];
@@ -632,7 +632,7 @@ export function register(ctx) {
         problem(
           409,
           'ANCHOR_BINDING_CONFLICT',
-          '这条锚点的归属刚刚发生变化，没有换绑。请关闭后重新打开反思，确认最新归属再保存。',
+          '这条锚点的归属刚刚发生变化，没有换绑。请关闭后重新打开耳语，确认最新归属再保存。',
         );
       }
       const moved = setAnchorReflection.run(
@@ -645,7 +645,7 @@ export function register(ctx) {
         problem(
           409,
           'ANCHOR_BINDING_CONFLICT',
-          '这条锚点的归属刚刚发生变化，没有换绑。请关闭后重新打开反思，确认最新归属再保存。',
+          '这条锚点的归属刚刚发生变化，没有换绑。请关闭后重新打开耳语，确认最新归属再保存。',
         );
       }
     }
@@ -658,7 +658,7 @@ export function register(ctx) {
         problem(
           409,
           'ANCHOR_BINDING_CONFLICT',
-          '这条锚点已不属于当前反思，没有移出。请关闭后重新打开反思，确认最新归属再保存。',
+          '这条锚点已不属于当前耳语，没有移出。请关闭后重新打开耳语，确认最新归属再保存。',
         );
       }
       const removed = setAnchorReflection.run(null, id, userId, reflectionId);
@@ -666,7 +666,7 @@ export function register(ctx) {
         problem(
           409,
           'ANCHOR_BINDING_CONFLICT',
-          '这条锚点已不属于当前反思，没有移出。请关闭后重新打开反思，确认最新归属再保存。',
+          '这条锚点已不属于当前耳语，没有移出。请关闭后重新打开耳语，确认最新归属再保存。',
         );
       }
     }
@@ -828,7 +828,7 @@ export function register(ctx) {
       return (archived ? anchorRowsArchived : anchorRows).all(userId).map(anchorView);
     }
     if (typeof reflectionId !== 'string' || !reflectionId.trim() || reflectionId.length > 100) {
-      problem(400, 'FILTER_INVALID', '筛选反思的格式不正确。');
+      problem(400, 'FILTER_INVALID', '筛选耳语的格式不正确。');
     }
     requireReflection(userId, reflectionId);
     return (archived ? anchorRowsByReflectionArchived : anchorRowsByReflection)
@@ -844,7 +844,7 @@ export function register(ctx) {
         problem(
           409,
           'REFLECTION_HAS_ANCHORS',
-          `这条反思还绑定着 ${bound} 条锚点。请先处理这些锚点，再删除反思；系统不会自动删除它们。`,
+          `这条耳语还绑定着 ${bound} 条锚点。请先处理这些锚点，再删除耳语；系统不会自动删除它们。`,
         );
       }
       deleteReflectionRow.run(id, userId);
@@ -1016,6 +1016,33 @@ export function register(ctx) {
     };
   }
 
+  function tracking(userId, rawRange) {
+    const range = normalizeOverviewRange(rawRange);
+    const days = OVERVIEW_RANGES[range];
+    const since = days === null
+      ? null
+      : new Date(Date.now() - days * 86_400_000).toISOString();
+    const anchors = listAnchors(userId, undefined, false);
+    const statuses = Object.fromEntries(ANCHOR_STATUSES.map((status) => [status, 0]));
+    for (const anchor of anchors) {
+      if (Object.hasOwn(statuses, anchor.status)) statuses[anchor.status] += 1;
+    }
+    const statusChangedInRange = anchors.filter((anchor) => (
+      anchor.statusChangedAt !== null
+      && (since === null || anchor.statusChangedAt >= since)
+    )).length;
+    return {
+      range,
+      since,
+      summary: {
+        activeAnchors: anchors.length,
+        statuses,
+        statusChangedInRange,
+      },
+      anchors,
+    };
+  }
+
   function createDimension(userId, body) {
     onlyFields(body, ['name']);
     const name = normalizeName(body.name);
@@ -1042,7 +1069,7 @@ export function register(ctx) {
 
   function route(method, path, handler) {
     router[method](path, async (request, reply) => {
-      if (disposed) problem(404, 'NOT_FOUND', '反思模块当前未启用。');
+      if (disposed) problem(404, 'NOT_FOUND', '耳语模块当前未启用。');
       try {
         return await handler(request, reply);
       } catch (error) {
@@ -1075,6 +1102,11 @@ export function register(ctx) {
   route('get', '/overview', async (request) => {
     const query = isRecord(request.query) ? request.query : {};
     return overview(request.cadence.user.id, query.range);
+  });
+
+  route('get', '/tracking', async (request) => {
+    const query = isRecord(request.query) ? request.query : {};
+    return tracking(request.cadence.user.id, query.range);
   });
 
   route('get', '/reflections/:id', async (request) => ({

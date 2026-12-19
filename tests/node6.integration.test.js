@@ -618,6 +618,9 @@ test('P3 migration compatibility: a genuine P2-era backup restores without loss,
       { version: 3, filename: '003_anchor_status_search.sql' },
       { version: 4, filename: '004_anchor_unbound.sql' },
       { version: 5, filename: '005_archive.sql' },
+      { version: 6, filename: '006_reading_and_tracking.sql' },
+      { version: 7, filename: '007_drop_reading_labels.sql' },
+      { version: 8, filename: '008_drop_anchor_status_events.sql' },
     ],
   );
   coreAfter.close();
